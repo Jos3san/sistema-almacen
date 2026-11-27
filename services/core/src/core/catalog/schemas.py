@@ -3,7 +3,14 @@
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 UpperCode = Annotated[
@@ -196,3 +203,71 @@ class MinimumStockIn(_In):
     """Alert threshold in base units (0 means no alert)."""
 
     quantity: int = Field(ge=0, le=10_000_000)
+
+
+# ---------- customers ----------
+
+DocumentType = Literal["DNI", "RUC", "CE"]
+DOCUMENT_LENGTH = {"DNI": 8, "RUC": 11}
+
+
+def _check_document(document_type: str | None, document_number: str | None) -> None:
+    """Type and number go together; a DNI has 8 digits and a RUC 11 (docs/09)."""
+    if (document_type is None) != (document_number is None):
+        raise ValueError("Send both document_type and document_number, or neither")
+    expected = DOCUMENT_LENGTH.get(document_type or "")
+    if expected and not (document_number.isdigit() and len(document_number) == expected):
+        raise ValueError(f"A {document_type} has exactly {expected} digits")
+
+
+class CustomerCreate(_In):
+    """New customer. The document is optional (generic customers, docs/09)."""
+
+    document_type: DocumentType | None = None
+    document_number: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=15)] | None
+    ) = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=250)] | None = None
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)] | None = None
+
+    @model_validator(mode="after")
+    def _valid_document(self) -> "CustomerCreate":
+        """Check the document fields together."""
+        _check_document(self.document_type, self.document_number)
+        return self
+
+
+class CustomerUpdate(_In):
+    """Change a customer. To change the document, send both fields."""
+
+    document_type: DocumentType | None = None
+    document_number: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=15)] | None
+    ) = None
+    name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+        | None
+    ) = None
+    address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=250)] | None = None
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)] | None = None
+    active: bool | None = None
+
+    @model_validator(mode="after")
+    def _valid_document(self) -> "CustomerUpdate":
+        """Check the document only if it is being changed."""
+        if {"document_type", "document_number"} & self.model_fields_set:
+            _check_document(self.document_type, self.document_number)
+        return self
+
+
+class CustomerOut(_Out):
+    """A customer."""
+
+    id: int
+    document_type: str | None
+    document_number: str | None
+    name: str
+    address: str | None
+    phone: str | None
+    active: bool

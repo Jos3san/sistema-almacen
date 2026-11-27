@@ -109,3 +109,18 @@ class MinimumStock(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), primary_key=True)
     location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"), primary_key=True)
     quantity: Mapped[int]
+
+
+class Customer(Base):
+    """A customer. The document is optional (generic customers allowed, docs /09)"""
+
+    __tablename__ = "customers"
+
+    id: Mapped[int] = _id()
+    document_type: Mapped[str | None] = mapped_column(String(3))
+    document_number: Mapped[str | None] = mapped_column(String(15))
+    name: Mapped[str] = mapped_column(String(200))
+    address: Mapped[str | None] = mapped_column(String(250))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
