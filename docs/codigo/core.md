@@ -2,7 +2,7 @@
 
 Explicación en español de cada archivo y función de `services/core`. Se actualiza **en el mismo Pull Request** que cambia el código (convención en CLAUDE.md). En el código, los comentarios y *docstrings* van en inglés.
 
-Última actualización: 25/11/2026 · Semana 4 (catálogo, parte 1).
+Última actualización: 01/12/2026 · Semana 4 (catálogo, parte 2: clientes y proveedores).
 
 ## Qué es `core`
 El servicio principal del sistema: catálogo, stock, pedidos y despachos (docs/06 D1.2, ADR-0003). Por ahora responde si está vivo y si puede hablar con su base de datos; el negocio se agrega desde la semana 4.
@@ -36,7 +36,7 @@ services/core/
     ├── test_health_ready.py  pruebas de /health/ready contra un PostgreSQL real
     ├── conftest.py           fixtures compartidas (imagen de PostgreSQL leída de compose.yaml)
     ├── test_logging.py       pruebas de los logs: JSON, request id y datos sensibles
-    ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (18)
+    ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (29, con clientes y proveedores)
     ├── test_me.py            pruebas de GET /v1/me con tokens reales (T-11)
     └── test_migrations.py    pruebas de los usuarios de la base y de las migraciones
 ```
@@ -94,6 +94,18 @@ Primer módulo con lógica de negocio. Diseño completo (tablas, reglas, API y p
 | `repository.py` | Consultas | Búsquedas, "¿ya existe este nombre/SKU/código?", carga de presentaciones y precios en 2 consultas (no una por producto) |
 | `service.py` | Reglas | Presentación base automática; factor inmutable; códigos de barras únicos entre productos **y** presentaciones; la presentación base no se desactiva; cada cambio + su auditoría en **una** transacción |
 | `api.py` | HTTP | Endpoints y permisos. El costo solo sale en la respuesta con `cost.view`, y enviarlo sin ese permiso da 403 |
+
+**Clientes y proveedores** (HU-12, HU-13), en el mismo módulo y con el mismo patrón:
+
+| Pieza | Clientes | Proveedores |
+| --- | --- | --- |
+| Tabla | `customers`: documento **opcional** (cliente genérico, confirmado el 25/11); tipo y número van juntos; DNI de 8 dígitos y RUC de 11; documento único | `suppliers`: RUC de 11 dígitos, único y **no se puede cambiar** después |
+| Validación amable | `@model_validator` en `CustomerCreate` y `CustomerUpdate`: revisa varios campos a la vez y da mensajes claros (*"A DNI has exactly 8 digits"*). En el update solo revisa el documento si se envió (`model_fields_set`) | El RUC se valida con un patrón; enviar `ruc` al editar da 422 |
+| Búsqueda | Nombre (contiene) o número de documento (exacto), paginada | Razón social (contiene) o RUC (exacto), paginada |
+| Permisos | `customer.manage` (Dueño y Vendedor) | Crear y editar: `supplier.manage`. Listar: `supplier.manage` **o** `stock.receive` (para registrar un ingreso, docs/06 D2) |
+| Auditoría | Alta y cambios, con el antes y el después | Igual |
+
+La base repite las reglas como `CHECK`/`UNIQUE` (ADR-0010): si el código fallara, los datos igual quedan válidos.
 
 **Errores del dominio** (`errors.py`): el servicio lanza `NotFoundError` (404), `ConflictError` (409, p. ej. SKU repetido) o `BusinessRuleError` (422, p. ej. desactivar la presentación base), y `main.py` los convierte en respuestas HTTP. Así el servicio no sabe nada de HTTP y se puede probar solo.
 
@@ -238,6 +250,8 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `GET /health/ready` | `200 {"status": "ok"}` o `503 {"status": "unavailable"}` | Ninguno | Semana 2 |
 | `GET /v1/me` | `200 {"user_id", "name", "permissions"}` o `401` | Token válido (sin permiso específico) | Semana 3 |
 | Catálogo: `/v1/categories`, `/v1/brands`, `/v1/locations`, `/v1/products`, `/v1/presentations/{id}`, `.../price-tiers`, `.../minimum-stock/{location_id}` | Ver la tabla de API de docs/09 | `catalog.manage`, `price.edit`, `cost.view`, `location.manage`, `stock.read` o solo sesión | Semana 4 |
+| `GET`, `POST /v1/customers`, `PATCH /v1/customers/{id}` | Búsqueda paginada / cliente | `customer.manage` | Semana 4 |
+| `GET /v1/suppliers` · `POST`, `PATCH /v1/suppliers/{id}` | Búsqueda paginada / proveedor | Listar: `supplier.manage` o `stock.receive`; escribir: `supplier.manage` | Semana 4 |
 
 ## Cómo se levanta
 core corre dentro del entorno de Docker Compose, detrás del gateway Caddy: se usa en `http://localhost/api/core/...` (por ejemplo `http://localhost/api/core/docs`). Comandos y explicación en [infra.md](infra.md).

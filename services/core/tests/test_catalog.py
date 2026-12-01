@@ -24,11 +24,20 @@ from testcontainers.community.postgres import PostgresContainer
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
 INIT_DIR = SERVICE_DIR.parents[1] / "infra" / "postgres" / "init"
-OWNER = ["catalog.manage", "price.edit", "cost.view", "location.manage", "stock.read"]
+OWNER = [
+    "catalog.manage",
+    "price.edit",
+    "cost.view",
+    "location.manage",
+    "stock.read",
+    "customer.manage",
+    "supplier.manage",
+]
 SELLER = ["stock.read", "customer.manage", "order.create"]
 COURIER = ["stock.read", "dispatch.deliver"]
 TABLES = (
-    "audit_log, minimum_stock, price_tiers, presentations, products, locations, brands, categories"
+    "customers, suppliers, audit_log, minimum_stock, price_tiers, presentations, products, "
+    "locations, brands, categories"
 )
 
 
@@ -342,3 +351,125 @@ def test_audit_log_cannot_be_changed_by_the_application(client, owner, category_
     with engine.begin() as connection, pytest.raises(ProgrammingError, match="permission denied"):
         connection.execute(text("DELETE FROM audit_log"))
     engine.dispose()
+
+
+# ---------- customers (HU-12) ----------
+
+
+def test_customers_need_customer_manage(client, as_user):
+    """Without a token: 401. Without customer.manage (a courier): 403."""
+    assert client.get("/v1/customers").status_code == 401
+    assert client.get("/v1/customers", headers=as_user(COURIER)).status_code == 403
+
+
+def test_generic_customer_without_document(client, as_user):
+    """A seller can create a customer without DNI or RUC (confirmed on 25/11)."""
+    response = client.post(
+        "/v1/customers", json={"name": "Clientes varios"}, headers=as_user(SELLER)
+    )
+
+    assert response.status_code == 201
+    assert response.json()["document_type"] is None
+
+
+def test_customer_document_does_not_repeat(client, owner):
+    """The same DNI cannot be registered twice (409)."""
+    customer = {"name": "Ana", "document_type": "DNI", "document_number": "12345678"}
+    client.post("/v1/customers", json=customer, headers=owner)
+
+    response = client.post("/v1/customers", json=customer | {"name": "Otra Ana"}, headers=owner)
+
+    assert response.status_code == 409
+
+
+def test_dni_must_have_8_digits(client, owner):
+    """A DNI with 7 digits is rejected with a clear message (422)."""
+    customer = {"name": "Ana", "document_type": "DNI", "document_number": "1234567"}
+
+    response = client.post("/v1/customers", json=customer, headers=owner)
+
+    assert response.status_code == 422
+    assert "8 digits" in response.text
+
+
+def test_update_only_the_phone(client, owner):
+    """Changing one field does not require the document again."""
+    customer_id = client.post("/v1/customers", json={"name": "Ana"}, headers=owner).json()["id"]
+
+    response = client.patch(
+        f"/v1/customers/{customer_id}", json={"phone": "999888777"}, headers=owner
+    )
+
+    assert response.status_code == 200
+    assert response.json()["phone"] == "999888777"
+
+
+def test_unknown_customer_is_404(client, owner):
+    """Updating a customer that does not exist answers 404."""
+    response = client.patch("/v1/customers/999", json={"phone": "1"}, headers=owner)
+
+    assert response.status_code == 404
+
+
+def test_search_customers_by_name_or_document(client, owner):
+    """Name matches partially (any case); the document number matches exactly."""
+    client.post(
+        "/v1/customers",
+        json={"name": "Ana Torres", "document_type": "DNI", "document_number": "12345678"},
+        headers=owner,
+    )
+    client.post("/v1/customers", json={"name": "Luis Pérez"}, headers=owner)
+
+    by_name = client.get("/v1/customers", params={"q": "torres"}, headers=owner).json()
+    by_document = client.get("/v1/customers", params={"q": "12345678"}, headers=owner).json()
+    everyone = client.get("/v1/customers", headers=owner).json()
+
+    assert [c["name"] for c in by_name["items"]] == ["Ana Torres"]
+    assert [c["name"] for c in by_document["items"]] == ["Ana Torres"]
+    assert everyone["total"] == 2
+
+
+# ---------- suppliers (HU-13) ----------
+
+SUPPLIER = {"ruc": "20123456789", "business_name": "Distribuidora Ejemplo SAC"}
+
+
+def test_suppliers_can_be_read_to_receive_stock_but_not_managed(client, as_user):
+    """stock.receive can list suppliers (support read) but not create them (403)."""
+    receiver = as_user(["stock.receive"])
+
+    assert client.get("/v1/suppliers", headers=receiver).status_code == 200
+    assert client.post("/v1/suppliers", json=SUPPLIER, headers=receiver).status_code == 403
+    assert client.get("/v1/suppliers", headers=as_user(SELLER)).status_code == 403
+
+
+def test_supplier_ruc_has_11_digits_and_does_not_repeat(client, owner):
+    """A RUC with 10 digits is rejected (422); a repeated RUC clashes (409)."""
+    short = client.post("/v1/suppliers", json=SUPPLIER | {"ruc": "2012345678"}, headers=owner)
+    first = client.post("/v1/suppliers", json=SUPPLIER, headers=owner)
+    repeated = client.post("/v1/suppliers", json=SUPPLIER, headers=owner)
+
+    assert short.status_code == 422
+    assert first.status_code == 201
+    assert repeated.status_code == 409
+
+
+def test_supplier_ruc_cannot_be_changed(client, owner):
+    """Sending a RUC when editing a supplier is rejected (422), not ignored."""
+    supplier_id = client.post("/v1/suppliers", json=SUPPLIER, headers=owner).json()["id"]
+
+    response = client.patch(
+        f"/v1/suppliers/{supplier_id}", json={"ruc": "20999999999"}, headers=owner
+    )
+
+    assert response.status_code == 422
+
+
+def test_search_suppliers_by_name_or_ruc(client, owner):
+    """Business name matches partially; the RUC matches exactly."""
+    client.post("/v1/suppliers", json=SUPPLIER, headers=owner)
+
+    by_name = client.get("/v1/suppliers", params={"q": "distribuidora"}, headers=owner).json()
+    by_ruc = client.get("/v1/suppliers", params={"q": "20123456789"}, headers=owner).json()
+
+    assert by_name["total"] == by_ruc["total"] == 1

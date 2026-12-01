@@ -43,7 +43,7 @@ erDiagram
 | `locations` | `id`, `name` varchar(60), `type` varchar(10), `address` varchar(200) NULL, `active` | Único `lower(name)`; `type IN ('STORE', 'WAREHOUSE')` |
 | `minimum_stock` | `product_id` → products, `location_id` → locations, `quantity` integer | PK (`product_id`, `location_id`); `quantity >= 0` |
 | `customers` | `id`, `document_type` varchar(3) NULL, `document_number` varchar(15) NULL, `name` varchar(200), `address` varchar(250) NULL, `phone` varchar(20) NULL, `active`, `created_at` | `document_type IN ('DNI', 'RUC', 'CE')`; tipo y número van juntos (los dos o ninguno); único (`document_type`, `document_number`); DNI = 8 dígitos, RUC = 11 dígitos; índice para buscar por nombre |
-| `suppliers` | `id`, `ruc` char(11), `business_name` varchar(200), `contact` varchar(120) NULL, `phone` varchar(20) NULL, `active` | Único `ruc`; `ruc` de 11 dígitos |
+| `suppliers` | `id`, `ruc` varchar(11), `business_name` varchar(200), `contact` varchar(120) NULL, `phone` varchar(20) NULL, `active` | Único `ruc`; `ruc` de 11 dígitos; el RUC no cambia después de creado; índice para buscar por razón social |
 | `audit_log` | `id`, `occurred_at`, `user_id`, `user_name`, `action` varchar(40), `entity` varchar(40), `entity_id` varchar(40), `before` jsonb NULL, `after` jsonb NULL | Índices en (`entity`, `entity_id`) y en `occurred_at`. **`core_app` solo puede INSERT y SELECT** (RNF-05): se le quitan UPDATE y DELETE en la misma migración |
 
 ### Reglas del catálogo (además de las restricciones)

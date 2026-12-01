@@ -112,7 +112,7 @@ class MinimumStock(Base):
 
 
 class Customer(Base):
-    """A customer. The document is optional (generic customers allowed, docs /09)"""
+    """A customer. The document is optional (generic customers allowed, docs/09)."""
 
     __tablename__ = "customers"
 
@@ -124,3 +124,16 @@ class Customer(Base):
     phone: Mapped[str | None] = mapped_column(String(20))
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Supplier(Base):
+    """A supplier, identified by its RUC (11 digits)."""
+
+    __tablename__ = "suppliers"
+
+    id: Mapped[int] = _id()
+    ruc: Mapped[str] = mapped_column(String(11))
+    business_name: Mapped[str] = mapped_column(String(200))
+    contact: Mapped[str | None] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    active: Mapped[bool] = mapped_column(default=True)

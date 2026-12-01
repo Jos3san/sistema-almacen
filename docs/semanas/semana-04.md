@@ -22,7 +22,10 @@ Diseño: `docs/09-modelo-fisico.md` (D4). Historias: `docs/07-backlog.md`.
 - [ ] PR fusionado
 
 ## Catálogo, parte 2 (HU-12, HU-13)
-- [ ] Clientes (documento opcional) y proveedores
+- [x] Clientes: modelo, migración, esquemas con `model_validator`, repositorio, servicio y endpoints escritos por Jossan, guiado y revisado paso a paso (25/11 – 27/11)
+- [x] Proveedores y los tests de ambos escritos por Claude (01/12), por el cambio del acuerdo de trabajo
+- [x] 11 tests nuevos (29 en el catálogo); 83 en total
+- [ ] PR fusionado
 
 ## Importación (HU-10)
 - [ ] Importar la plantilla con reporte de errores por fila (`dry_run`)

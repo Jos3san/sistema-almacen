@@ -18,13 +18,17 @@ from core.catalog import repository as repo
 from core.catalog.models import (
     Brand,
     Category,
+    Customer,
     Location,
     MinimumStock,
     Presentation,
     PriceTier,
     Product,
+    Supplier,
 )
 from core.catalog.schemas import (
+    CustomerCreate,
+    CustomerUpdate,
     LocationCreate,
     LocationUpdate,
     NamedCreate,
@@ -34,6 +38,8 @@ from core.catalog.schemas import (
     PriceTierIn,
     ProductCreate,
     ProductUpdate,
+    SupplierCreate,
+    SupplierUpdate,
 )
 from core.errors import BusinessRuleError, ConflictError, NotFoundError
 
@@ -339,3 +345,87 @@ def set_minimum_stock(
             session, user, "minimum_stock.set", "product", product_id,
             before, {"location_id": location_id, "quantity": quantity},
         )  # fmt: skip
+
+
+# ---------- customers ----------
+
+_CUSTOMER_FIELDS = ["document_type", "document_number", "name", "address", "phone", "active"]
+
+
+def create_customer(session: Session, user: TokenClaims, data: CustomerCreate) -> Customer:
+    """Create a customer; the same document cannot be registered twice."""
+    with _transaction(session):
+        if data.document_type and repo.document_taken(
+            session, data.document_type, data.document_number
+        ):
+            raise ConflictError("A customer with that document already exists")
+        customer = Customer(**data.model_dump())
+        session.add(customer)
+        session.flush()
+        audit.record(
+            session, user, "customer.create", "customer", customer.id,
+            after=_snapshot(customer, _CUSTOMER_FIELDS),
+        )  # fmt: skip
+    return customer
+
+
+def update_customer(
+    session: Session, user: TokenClaims, customer_id: int, data: CustomerUpdate
+) -> Customer:
+    """Change a customer's data, document or status."""
+    changes = _changes(data, required={"name", "active"})
+    with _transaction(session):
+        customer = session.get(Customer, customer_id)
+        if customer is None:
+            raise NotFoundError("The customer does not exist")
+        if changes.get("document_type") and repo.document_taken(
+            session, changes["document_type"], changes["document_number"], exclude_id=customer_id
+        ):
+            raise ConflictError("A customer with that document already exists")
+        before = _snapshot(customer, _CUSTOMER_FIELDS)
+        for name, value in changes.items():
+            setattr(customer, name, value)
+        audit.record(
+            session, user, "customer.update", "customer", customer_id,
+            before, _snapshot(customer, _CUSTOMER_FIELDS),
+        )  # fmt: skip
+    return customer
+
+
+# ---------- suppliers ----------
+
+_SUPPLIER_FIELDS = ["ruc", "business_name", "contact", "phone", "active"]
+
+
+def create_supplier(session: Session, user: TokenClaims, data: SupplierCreate) -> Supplier:
+    """Create a supplier; the same RUC cannot be registered twice."""
+    with _transaction(session):
+        if repo.ruc_taken(session, data.ruc):
+            raise ConflictError("A supplier with that RUC already exists")
+        supplier = Supplier(**data.model_dump())
+        session.add(supplier)
+        session.flush()
+        audit.record(
+            session, user, "supplier.create", "supplier", supplier.id,
+            after=_snapshot(supplier, _SUPPLIER_FIELDS),
+        )  # fmt: skip
+    return supplier
+
+
+def update_supplier(
+    session: Session, user: TokenClaims, supplier_id: int, data: SupplierUpdate
+) -> Supplier:
+    """Change a supplier's name, contact, phone or status."""
+    changes = _changes(data, required={"business_name", "active"})
+    with _transaction(session):
+        supplier = session.get(Supplier, supplier_id)
+        if supplier is None:
+            raise NotFoundError("The supplier does not exist")
+        before = _snapshot(supplier, _SUPPLIER_FIELDS)
+        for name, value in changes.items():
+            setattr(supplier, name, value)
+        audit.record(
+            session, user, "supplier.update", "supplier", supplier_id,
+            before, _snapshot(supplier, _SUPPLIER_FIELDS),
+        )  # fmt: skip
+    return supplier
