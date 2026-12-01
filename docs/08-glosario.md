@@ -78,6 +78,8 @@ Términos y siglas usados en la documentación del proyecto. Ordenados por tema.
 | Deuda técnica | Mejora que sabemos necesaria pero se pospone a propósito; se anota con su disparador (docs/10) |
 | Disparador | Señal concreta de que una mejora diferida ya hace falta (ej. "nace el segundo módulo") |
 | Regla de tres | Se crea una abstracción compartida recién cuando hay tres copias, no antes |
+| Dry run (solo revisar) | Ejecutar algo completo pero sin guardar el resultado, para ver qué pasaría (la importación lo hace por defecto) |
+| Todo o nada | Una operación con muchas partes se guarda completa o no se guarda (una sola transacción) |
 | Idempotencia | Repetir una operación da el mismo resultado; evita pedidos duplicados (`Idempotency-Key`) |
 | KISS | *Keep It Simple*: elegir la solución más simple que funcione (docs/06 D1.11) |
 | YAGNI | *You Aren't Gonna Need It*: no construir algo "por si acaso" |

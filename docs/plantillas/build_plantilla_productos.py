@@ -162,6 +162,12 @@ def build() -> None:
     for sheet, column in (("Productos", "G"), ("Precios", "D")):
         for row in range(2, MAX_ROWS + 1):
             wb[sheet][f"{column}{row}"].number_format = "0.00"
+    # SKU and barcodes are text: as numbers, Excel would drop leading zeros (0750... → 750...).
+    for name, columns in SHEETS.items():
+        for col, (title, *_rest) in enumerate(columns, start=1):
+            if title in ("SKU", "Código de barras"):
+                for row in range(2, MAX_ROWS + 1):
+                    wb[name].cell(row=row, column=col).number_format = "@"
 
     wb.save(OUTPUT)
     print(f"Plantilla creada: {OUTPUT}")
