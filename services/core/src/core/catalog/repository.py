@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session, selectinload
 from core.catalog.models import (
     Brand,
     Category,
+    Customer,
     Location,
     MinimumStock,
     Presentation,
     Product,
+    Supplier,
 )
 
 NamedModel = type[Category] | type[Brand] | type[Location]
@@ -131,3 +133,74 @@ def presentation_name_taken(
 def get_minimum_stock(session: Session, product_id: int, location_id: int) -> MinimumStock | None:
     """The alert threshold of a product in a location, if any."""
     return session.get(MinimumStock, (product_id, location_id))
+
+
+def document_taken(
+    session: Session, document_type: str, document_number: str, exclude_id: int | None = None
+) -> bool:
+    """Tell whether another customer already has this document."""
+    query = select(Customer.id).where(
+        Customer.document_type == document_type, Customer.document_number == document_number
+    )
+    if exclude_id is not None:
+        query = query.where(Customer.id != exclude_id)
+    return session.scalar(query.limit(1)) is not None
+
+
+def search_customers(
+    session: Session, text: str | None, only_active: bool, limit: int, offset: int
+) -> tuple[list[Customer], int]:
+    """Customers whose name contains the text, or whose document number equals it."""
+    conditions = []
+    if text:
+        lowered = text.strip().lower()
+        pattern = f"%{lowered.replace('%', r'\%').replace('_', r'\_')}%"
+        conditions.append(
+            or_(
+                func.lower(Customer.name).like(pattern, escape="\\"),
+                Customer.document_number == text.strip(),
+            )
+        )
+    if only_active:
+        conditions.append(Customer.active.is_(True))
+    total = session.scalar(select(func.count(Customer.id)).where(*conditions))
+    page = session.scalars(
+        select(Customer)
+        .where(*conditions)
+        .order_by(func.lower(Customer.name), Customer.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(page), total or 0
+
+
+def ruc_taken(session: Session, ruc: str) -> bool:
+    """Tell whether a supplier already has this RUC."""
+    return session.scalar(select(Supplier.id).where(Supplier.ruc == ruc).limit(1)) is not None
+
+
+def search_suppliers(
+    session: Session, text: str | None, only_active: bool, limit: int, offset: int
+) -> tuple[list[Supplier], int]:
+    """Suppliers whose business name contains the text, or whose RUC equals it."""
+    conditions = []
+    if text:
+        lowered = text.strip().lower()
+        pattern = f"%{lowered.replace('%', r'\%').replace('_', r'\_')}%"
+        conditions.append(
+            or_(
+                func.lower(Supplier.business_name).like(pattern, escape="\\"),
+                Supplier.ruc == text.strip(),
+            )
+        )
+    if only_active:
+        conditions.append(Supplier.active.is_(True))
+    total = session.scalar(select(func.count(Supplier.id)).where(*conditions))
+    page = session.scalars(
+        select(Supplier)
+        .where(*conditions)
+        .order_by(func.lower(Supplier.business_name), Supplier.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(page), total or 0

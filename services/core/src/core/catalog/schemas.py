@@ -271,3 +271,56 @@ class CustomerOut(_Out):
     address: str | None
     phone: str | None
     active: bool
+
+
+class CustomerPage(BaseModel):
+    """One page of a customer search."""
+
+    items: list[CustomerOut]
+    total: int
+
+
+# ---------- suppliers ----------
+
+Ruc = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{11}$")]
+BusinessName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+Contact = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
+Phone = Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)]
+
+
+class SupplierCreate(_In):
+    """New supplier. The RUC identifies it and cannot change later."""
+
+    ruc: Ruc
+    business_name: BusinessName
+    contact: Contact | None = None
+    phone: Phone | None = None
+
+
+class SupplierUpdate(_In):
+    """Change a supplier's name, contact, phone or status (never its RUC)."""
+
+    business_name: BusinessName | None = None
+    contact: Contact | None = None
+    phone: Phone | None = None
+    active: bool | None = None
+
+
+class SupplierOut(_Out):
+    """A supplier."""
+
+    id: int
+    ruc: str
+    business_name: str
+    contact: str | None
+    phone: str | None
+    active: bool
+
+
+class SupplierPage(BaseModel):
+    """One page of a supplier search."""
+
+    items: list[SupplierOut]
+    total: int

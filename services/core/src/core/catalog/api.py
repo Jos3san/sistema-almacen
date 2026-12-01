@@ -10,6 +10,10 @@ from core.catalog import repository as repo
 from core.catalog import service
 from core.catalog.models import Brand, Category, Location, Product
 from core.catalog.schemas import (
+    CustomerCreate,
+    CustomerOut,
+    CustomerPage,
+    CustomerUpdate,
     LocationCreate,
     LocationOut,
     LocationUpdate,
@@ -24,6 +28,10 @@ from core.catalog.schemas import (
     ProductOut,
     ProductPage,
     ProductUpdate,
+    SupplierCreate,
+    SupplierOut,
+    SupplierPage,
+    SupplierUpdate,
 )
 from core.db import get_session
 from core.errors import NotFoundError
@@ -37,6 +45,8 @@ CatalogManager = Annotated[TokenClaims, Depends(guard.require("catalog.manage"))
 PriceEditor = Annotated[TokenClaims, Depends(guard.require("price.edit"))]
 LocationManager = Annotated[TokenClaims, Depends(guard.require("location.manage"))]
 StockReader = Annotated[TokenClaims, Depends(guard.require("stock.read"))]
+CustomerManager = Annotated[TokenClaims, Depends(guard.require("customer.manage"))]
+SupplierManager = Annotated[TokenClaims, Depends(guard.require("supplier.manage"))]
 
 _ERRORS = {
     401: {"description": "Missing or invalid token"},
@@ -216,3 +226,73 @@ def set_minimum_stock(
     """Set the alert threshold of a product in a location, in base units (0 = no alert)."""
     service.set_minimum_stock(session, user, product_id, location_id, body.quantity)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------- customers ----------
+
+
+@router.get("/customers", responses=_ERRORS)
+def search_customers(
+    _: CustomerManager,
+    session: DbSession,
+    q: Annotated[str | None, Query(max_length=100, description="Name or document number")] = None,
+    all: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> CustomerPage:
+    """Search customers by name (contains) or document number (exact). Paginated."""
+    customers, total = repo.search_customers(session, q, not all, limit, offset)
+    return CustomerPage(items=customers, total=total)
+
+
+@router.post("/customers", status_code=status.HTTP_201_CREATED, responses=_ERRORS)
+def create_customer(body: CustomerCreate, user: CustomerManager, session: DbSession) -> CustomerOut:
+    """Create a customer. The document is optional (generic customers)."""
+    return service.create_customer(session, user, body)
+
+
+@router.patch("/customers/{customer_id}", responses=_ERRORS)
+def update_customer(
+    customer_id: int, body: CustomerUpdate, user: CustomerManager, session: DbSession
+) -> CustomerOut:
+    """Change a customer. To change the document, send both document fields."""
+    return service.update_customer(session, user, customer_id, body)
+
+
+# ---------- suppliers ----------
+
+
+def _can_list_suppliers(user: LoggedIn) -> TokenClaims:
+    """Suppliers can be read with supplier.manage, or with stock.receive to register an
+    incoming delivery (support read, docs/06 D2)."""
+    if not (user.has("supplier.manage") or user.has("stock.receive")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing permission")
+    return user
+
+
+@router.get("/suppliers", responses=_ERRORS)
+def search_suppliers(
+    _: Annotated[TokenClaims, Depends(_can_list_suppliers)],
+    session: DbSession,
+    q: Annotated[str | None, Query(max_length=100, description="Business name or RUC")] = None,
+    all: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> SupplierPage:
+    """Search suppliers by business name (contains) or RUC (exact). Paginated."""
+    suppliers, total = repo.search_suppliers(session, q, not all, limit, offset)
+    return SupplierPage(items=suppliers, total=total)
+
+
+@router.post("/suppliers", status_code=status.HTTP_201_CREATED, responses=_ERRORS)
+def create_supplier(body: SupplierCreate, user: SupplierManager, session: DbSession) -> SupplierOut:
+    """Create a supplier. The RUC (11 digits) cannot repeat or change later."""
+    return service.create_supplier(session, user, body)
+
+
+@router.patch("/suppliers/{supplier_id}", responses=_ERRORS)
+def update_supplier(
+    supplier_id: int, body: SupplierUpdate, user: SupplierManager, session: DbSession
+) -> SupplierOut:
+    """Change a supplier's name, contact, phone or status (never its RUC)."""
+    return service.update_supplier(session, user, supplier_id, body)

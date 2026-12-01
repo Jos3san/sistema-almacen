@@ -22,7 +22,7 @@ Origen: auditoría del 25/11/2026.
 | # | Riesgo | Acción |
 | --- | --- | --- |
 | R-1 | Alcance sin firmar (N-01 venció el 08/11) | Jossan pide la confirmación del dueño, aunque sea por escrito informal |
-| R-2 | Jossan debe poder mantener el sistema, no solo usarlo | Desde el 25/11, las piezas que siguen un patrón ya existente las escribe él, guiado paso a paso (acuerdo en CLAUDE.md) |
+| R-2 | Jossan debe poder mantener el sistema, no solo usarlo | 25/11: él escribe lo que repite un patrón (hizo clientes guiado). **01/12: decide que Claude escriba el código y él maneje Git**, por el calendario. Riesgo aceptado conscientemente; se revisa después de producción. Mitigación: guías en `docs/codigo/` |
 | R-3 | El calendario supone más horas de las disponibles | Revisar en cada retrospectiva; recortar alcance antes que calidad (docs/04) |
 
 ## Cómo se usa
