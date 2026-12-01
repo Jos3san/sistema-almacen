@@ -8,6 +8,7 @@ key and carry the permissions of each default profile (docs/06 D2).
 import os
 import time
 from collections.abc import Callable, Iterator
+from io import BytesIO
 from pathlib import Path
 
 import jwt
@@ -18,6 +19,7 @@ from almacen_security import TokenValidator
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError
 from testcontainers.community.postgres import PostgresContainer
@@ -32,6 +34,7 @@ OWNER = [
     "stock.read",
     "customer.manage",
     "supplier.manage",
+    "catalog.import",
 ]
 SELLER = ["stock.read", "customer.manage", "order.create"]
 COURIER = ["stock.read", "dispatch.deliver"]
@@ -473,3 +476,162 @@ def test_search_suppliers_by_name_or_ruc(client, owner):
     by_ruc = client.get("/v1/suppliers", params={"q": "20123456789"}, headers=owner).json()
 
     assert by_name["total"] == by_ruc["total"] == 1
+
+
+# ---------- import from the Excel template (HU-10) ----------
+
+TEMPLATE = SERVICE_DIR.parents[1] / "docs" / "plantillas" / "Plantilla_Productos.xlsx"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+VALID_SHEETS = {
+    "Ubicaciones": [("Tienda Uno", "TIENDA", "Av. Uno 100")],
+    "Productos": [
+        (
+            "P-0001",
+            "0750000000017",
+            "Lapicero azul",
+            "Escritura",
+            "Marca Uno",
+            "unidad",
+            0.45,
+            "SI",
+        ),
+        ("P-0002", None, "Cuaderno A4", "Papelería", None, "UNIDAD", None, "SI"),
+    ],
+    "Presentaciones": [("P-0001", "CAJA", 12, None)],
+    "Precios": [
+        ("P-0001", "UNIDAD", 1, 1.0),
+        ("P-0001", "UNIDAD", 12, 0.9),
+        ("P-0001", "CAJA", 1, 10),
+        ("P-0002", "UNIDAD", 1, 5.5),
+    ],
+    "Stock mínimo": [("P-0001", "Tienda Uno", 24)],
+}
+
+
+def template_file(sheets: dict | None = None, keep_examples: bool = False) -> bytes:
+    """The real template of docs/plantillas, without its example rows, filled with `sheets`."""
+    workbook = load_workbook(TEMPLATE)
+    for name in workbook.sheetnames[1:]:
+        if not keep_examples:
+            workbook[name].delete_rows(2, workbook[name].max_row)
+        for row in (sheets or {}).get(name, []):
+            workbook[name].append(list(row))
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def upload(client, headers, content: bytes, dry_run: bool = True, filename: str = "plantilla.xlsx"):
+    """Send a file to the import endpoint."""
+    return client.post(
+        "/v1/catalog/import",
+        params={"dry_run": str(dry_run).lower()},
+        files={"file": (filename, content, XLSX)},
+        headers=headers,
+    )
+
+
+def product_count(client, owner) -> int:
+    """How many products exist (active or not)."""
+    return client.get("/v1/products", params={"all": "true"}, headers=owner).json()["total"]
+
+
+def test_import_needs_catalog_import(client, as_user):
+    """Without a token: 401. Without catalog.import (a seller): 403."""
+    content = template_file(VALID_SHEETS)
+
+    assert upload(client, {}, content).status_code == 401
+    assert upload(client, as_user(SELLER), content).status_code == 403
+
+
+def test_the_template_example_rows_must_be_deleted(client, owner):
+    """The untouched template is rejected row by row (422) and nothing is saved."""
+    response = upload(client, owner, template_file(keep_examples=True), dry_run=False)
+
+    assert response.status_code == 422
+    errors = response.json()["errors"]
+    assert {e["sheet"] for e in errors} >= {"Productos", "Precios"}
+    assert all("ejemplo" in e["message"] for e in errors)
+    assert product_count(client, owner) == 0
+
+
+def test_dry_run_is_the_default_and_saves_nothing(client, owner):
+    """Without dry_run=false the file is only checked: the report says what would happen."""
+    response = client.post(
+        "/v1/catalog/import",
+        files={"file": ("plantilla.xlsx", template_file(VALID_SHEETS), XLSX)},
+        headers=owner,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["dry_run"] is True
+    assert response.json()["created"]["products"] == 2
+    assert product_count(client, owner) == 0
+
+
+def test_import_creates_everything(client, owner):
+    """Locations, categories, brands, products, presentations, prices and minimums are created."""
+    response = upload(client, owner, template_file(VALID_SHEETS), dry_run=False)
+
+    assert response.status_code == 200
+    created = response.json()["created"]
+    assert created["products"] == 2
+    assert created["categories"] == 2
+    assert created["locations"] == 1
+    pen = client.get("/v1/products", params={"q": "P-0001"}, headers=owner).json()["items"][0]
+    assert pen["barcode"] == "0750000000017"
+    assert pen["cost"] == "0.45"
+    prices = {p["name"]: [(t["min_quantity"], t["price"]) for t in p["price_tiers"]]
+              for p in pen["presentations"]}  # fmt: skip
+    assert prices == {"UNIDAD": [(1, "1.00"), (12, "0.90")], "CAJA": [(1, "10.00")]}
+
+
+def test_reimport_updates_existing_skus(client, owner):
+    """Importing again with a new price updates the product instead of failing."""
+    upload(client, owner, template_file(VALID_SHEETS), dry_run=False)
+    new_prices = VALID_SHEETS | {
+        "Precios": [("P-0001", "UNIDAD", 1, 1.2)] + VALID_SHEETS["Precios"][2:]
+    }
+
+    response = upload(client, owner, template_file(new_prices), dry_run=False)
+
+    assert response.status_code == 200
+    assert response.json()["updated"]["products"] == 2
+    pen = client.get("/v1/products", params={"q": "P-0001"}, headers=owner).json()["items"][0]
+    unit = next(p for p in pen["presentations"] if p["name"] == "UNIDAD")
+    assert [(t["min_quantity"], t["price"]) for t in unit["price_tiers"]] == [(1, "1.20")]
+
+
+def test_import_is_all_or_nothing(client, owner):
+    """One bad row (a changed base unit) and the good rows are not saved either."""
+    upload(client, owner, template_file(VALID_SHEETS), dry_run=False)
+    bad = VALID_SHEETS | {
+        "Productos": [VALID_SHEETS["Productos"][0],
+                      ("P-0002", None, "Cuaderno A4", "Papelería", None, "HOJA", None, "SI")],
+        "Precios": [("P-0001", "UNIDAD", 1, 1.2), *VALID_SHEETS["Precios"][2:]],
+    }  # fmt: skip
+
+    response = upload(client, owner, template_file(bad), dry_run=False)
+
+    assert response.status_code == 422
+    assert "unidad base" in response.json()["errors"][0]["message"]
+    pen = client.get("/v1/products", params={"q": "P-0001"}, headers=owner).json()["items"][0]
+    unit = next(p for p in pen["presentations"] if p["name"] == "UNIDAD")
+    assert unit["price_tiers"][0]["price"] == "1.00"
+
+
+def test_every_presentation_needs_a_price_from_one(client, owner):
+    """A presentation without a price from quantity 1 is reported (docs/03 rule 6)."""
+    sheets = VALID_SHEETS | {"Precios": VALID_SHEETS["Precios"][:3]}
+
+    response = upload(client, owner, template_file(sheets))
+
+    assert response.status_code == 422
+    assert "P-0002 UNIDAD" in response.json()["errors"][0]["message"]
+
+
+def test_only_xlsx_files_are_accepted(client, owner):
+    """Another file type is rejected before reading it (422)."""
+    response = upload(client, owner, b"sku,nombre", filename="productos.csv")
+
+    assert response.status_code == 422
