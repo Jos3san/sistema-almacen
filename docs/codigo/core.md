@@ -2,7 +2,7 @@
 
 Explicación en español de cada archivo y función de `services/core`. Se actualiza **en el mismo Pull Request** que cambia el código (convención en CLAUDE.md). En el código, los comentarios y *docstrings* van en inglés.
 
-Última actualización: 01/12/2026 · Semana 4 (catálogo, parte 2: clientes y proveedores).
+Última actualización: 01/12/2026 · Semana 4 (catálogo completo: clientes, proveedores e importación desde Excel).
 
 ## Qué es `core`
 El servicio principal del sistema: catálogo, stock, pedidos y despachos (docs/06 D1.2, ADR-0003). Por ahora responde si está vivo y si puede hablar con su base de datos; el negocio se agrega desde la semana 4.
@@ -36,7 +36,7 @@ services/core/
     ├── test_health_ready.py  pruebas de /health/ready contra un PostgreSQL real
     ├── conftest.py           fixtures compartidas (imagen de PostgreSQL leída de compose.yaml)
     ├── test_logging.py       pruebas de los logs: JSON, request id y datos sensibles
-    ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (29, con clientes y proveedores)
+    ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (37: clientes, proveedores e importación)
     ├── test_me.py            pruebas de GET /v1/me con tokens reales (T-11)
     └── test_migrations.py    pruebas de los usuarios de la base y de las migraciones
 ```
@@ -106,6 +106,16 @@ Primer módulo con lógica de negocio. Diseño completo (tablas, reglas, API y p
 | Auditoría | Alta y cambios, con el antes y el después | Igual |
 
 La base repite las reglas como `CHECK`/`UNIQUE` (ADR-0010): si el código fallara, los datos igual quedan válidos.
+
+**Importación desde Excel** (HU-10): el dueño sube la plantilla de `docs/plantillas` y se cargan ubicaciones, productos, presentaciones, precios y stock mínimo de una vez.
+
+| Archivo | Qué hace |
+| --- | --- |
+| `importer.py` | **Lee** el Excel: revisa que estén las hojas y los encabezados, convierte cada celda a su tipo (texto, entero, monto con 2 decimales, TIENDA/ALMACEN, SI/NO) y **junta todos los errores** con hoja y fila, en español, para corregir el archivo de una vez. Detecta las filas de ejemplo de la plantilla. Usa `defusedxml`: un archivo manipulado no puede agotar la memoria con trucos de XML |
+| `import_service.py` | **Aplica** lo leído en **una sola transacción**: crea o actualiza por SKU (decisión del 01/12), crea las categorías y marcas que falten, reemplaza los precios de cada presentación, exige un precio desde 1, y no deja cambiar la unidad base ni el factor. **Todo o nada**: si hay un solo error, se deshace todo. Con `dry_run` revisa todo, incluidas las reglas de la base, y deshace al final |
+| `api.py` → `POST /v1/catalog/import` | Permiso `catalog.import`. Solo `.xlsx` de hasta 10 MB. **Por defecto solo revisa** (`dry_run=true`): para guardar hay que pedirlo con `dry_run=false`. Responde 200 con lo creado y actualizado, o 422 con la lista de problemas |
+
+Los tests usan **la plantilla real del repositorio**: si la plantilla y el importador dejan de coincidir, la CI lo detecta.
 
 **Errores del dominio** (`errors.py`): el servicio lanza `NotFoundError` (404), `ConflictError` (409, p. ej. SKU repetido) o `BusinessRuleError` (422, p. ej. desactivar la presentación base), y `main.py` los convierte en respuestas HTTP. Así el servicio no sabe nada de HTTP y se puede probar solo.
 
@@ -251,6 +261,7 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `GET /v1/me` | `200 {"user_id", "name", "permissions"}` o `401` | Token válido (sin permiso específico) | Semana 3 |
 | Catálogo: `/v1/categories`, `/v1/brands`, `/v1/locations`, `/v1/products`, `/v1/presentations/{id}`, `.../price-tiers`, `.../minimum-stock/{location_id}` | Ver la tabla de API de docs/09 | `catalog.manage`, `price.edit`, `cost.view`, `location.manage`, `stock.read` o solo sesión | Semana 4 |
 | `GET`, `POST /v1/customers`, `PATCH /v1/customers/{id}` | Búsqueda paginada / cliente | `customer.manage` | Semana 4 |
+| `POST /v1/catalog/import?dry_run=true` (archivo `.xlsx`) | Informe: creados, actualizados y errores por hoja y fila (200 o 422) | `catalog.import` (y `cost.view` si el archivo trae costos) | Semana 4 |
 | `GET /v1/suppliers` · `POST`, `PATCH /v1/suppliers/{id}` | Búsqueda paginada / proveedor | Listar: `supplier.manage` o `stock.receive`; escribir: `supplier.manage` | Semana 4 |
 
 ## Cómo se levanta

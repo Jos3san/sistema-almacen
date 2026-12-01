@@ -80,6 +80,14 @@ Cada endpoint protegido tiene tests de 401 (sin token) y 403 (sin permiso) (conv
 | Stock mínimo en su propia tabla `minimum_stock`, del módulo catálogo, y no como columna de `stock` (docs/03) | El mínimo es configuración (catálogo) y el stock son cantidades (módulo stock, semana 5): así cada módulo es dueño de sus tablas (ADR-0003). Además, configurar un mínimo no obliga a crear filas de stock en 0 |
 | Clientes con documento **opcional** | Confirmado el 25/11: un pedido no necesita DNI ni RUC; puede usarse un cliente genérico (ej. "Clientes varios"). Cuándo pedir documento lo decide el dueño al capacitar a su equipo: el sistema no lo impone. Si se registra, se valida (DNI 8 dígitos, RUC 11) y no se repite |
 
+### Importación desde la plantilla (HU-10, decidido el 01/12)
+- **Todo o nada:** si una fila tiene un problema, no se guarda nada y se informan todos los problemas con hoja y fila.
+- **Un SKU existente se actualiza** (nombre, categoría, marca, código de barras, costo, estado y precios). La unidad base y el factor de una presentación no cambian: si el archivo los cambia, es un error.
+- Las categorías y marcas que no existan se crean. Una ubicación existente conserva su tipo.
+- Cada presentación activa de los productos importados debe terminar con precio desde 1.
+- Por defecto solo se revisa (`dry_run`); guardar se pide explícitamente.
+- En la plantilla, SKU y códigos de barras son columnas de **texto**, para que Excel no borre los ceros a la izquierda.
+
 ### Preguntas para el dueño (no se inventan datos del negocio)
 - ¿El **costo** de la plantilla incluye IGV?
 

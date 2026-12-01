@@ -21,14 +21,18 @@ Diseño: `docs/09-modelo-fisico.md` (D4). Historias: `docs/07-backlog.md`.
 - [x] 18 tests (401/403 incluidos); en total 72 tests en verde
 - [ ] PR fusionado
 
-## Catálogo, parte 2 (HU-12, HU-13)
+## Catálogo, parte 2 (HU-12, HU-13): fusionado (PR #38)
 - [x] Clientes: modelo, migración, esquemas con `model_validator`, repositorio, servicio y endpoints escritos por Jossan, guiado y revisado paso a paso (25/11 – 27/11)
 - [x] Proveedores y los tests de ambos escritos por Claude (01/12), por el cambio del acuerdo de trabajo
 - [x] 11 tests nuevos (29 en el catálogo); 83 en total
 - [ ] PR fusionado
 
 ## Importación (HU-10)
-- [ ] Importar la plantilla con reporte de errores por fila (`dry_run`)
+- [x] Decisiones (01/12): todo o nada; el SKU existente se actualiza; `dry_run` por defecto
+- [x] `POST /v1/catalog/import` con reporte de errores por hoja y fila, en español
+- [x] Plantilla corregida: SKU y códigos de barras como texto (no se pierden ceros a la izquierda)
+- [x] 8 tests con la plantilla real; 91 tests en total; pip-audit y Trivy limpios
+- [ ] PR fusionado
 - [ ] Script de datos ficticios (~300 productos) para desarrollo y demo
 
 ## Pendientes de la semana 3 (pasan a la semana 5)

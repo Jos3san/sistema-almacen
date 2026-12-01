@@ -142,4 +142,5 @@ Dependabot no actualiza las versiones escritas dentro de comandos (`aquasec/triv
 ## Trampas aprendidas
 - Las claves de la base y los scripts de `postgres/init` solo se aplican **la primera vez** que se crea el volumen. Para cambiarlas en local: editar `.env` y `down -v` + `up -d`. En producción se **rotan** sin borrar nada: `ALTER USER … PASSWORD` dentro de PostgreSQL y después el `.env`.
 - Las claves van dentro de URLs (`DATABASE_URL`, `MIGRATION_DATABASE_URL`): solo letras y números, porque `@ : / #` las romperían.
+- **La caché de Docker puede esconder parches de seguridad**: si la capa del `apt-get upgrade` ya estaba en caché, Docker no vuelve a bajar los parches publicados después, y Trivy los marca en local (pasó el 01/12 con `libzstd1`). Para revisar la imagen de verdad: `docker build --pull --no-cache ...`. En la CI no ocurre porque siempre construye desde cero.
 - Si falta una variable en `infra/.env`, Compose se detiene **antes de hacer nada** con `required variable ... is missing a value` (sintaxis `${VAR:?mensaje}` de `compose.yaml`). Pasó al agregar las claves de T-10: el `.env` local tenía las variables antiguas.
