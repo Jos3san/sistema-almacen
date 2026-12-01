@@ -3,17 +3,21 @@
 from typing import Annotated, Any
 
 from almacen_security import TokenClaims
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from core.catalog import import_service, service
 from core.catalog import repository as repo
-from core.catalog import service
+from core.catalog.importer import read_template
 from core.catalog.models import Brand, Category, Location, Product
 from core.catalog.schemas import (
     CustomerCreate,
     CustomerOut,
     CustomerPage,
     CustomerUpdate,
+    ImportProblem,
+    ImportReport,
     LocationCreate,
     LocationOut,
     LocationUpdate,
@@ -296,3 +300,45 @@ def update_supplier(
 ) -> SupplierOut:
     """Change a supplier's name, contact, phone or status (never its RUC)."""
     return service.update_supplier(session, user, supplier_id, body)
+
+
+# ---------- import from the Excel template (HU-10) ----------
+
+MAX_IMPORT_BYTES = 10 * 1024 * 1024  # Same limit as the gateway (Caddy).
+CatalogImporter = Annotated[TokenClaims, Depends(guard.require("catalog.import"))]
+
+
+@router.post(
+    "/catalog/import",
+    responses={
+        200: {"model": ImportReport, "description": "Checked (dry run) or imported"},
+        413: {"description": "File larger than 10 MB"},
+        422: {"model": ImportReport, "description": "Problems found: nothing was saved"},
+        **_ERRORS,
+    },
+)
+def import_catalog(
+    file: UploadFile, user: CatalogImporter, session: DbSession, dry_run: bool = True
+) -> JSONResponse:
+    """Import the product template (.xlsx): locations, products, presentations, prices, minimums.
+
+    By default it only CHECKS the file (dry_run=true) and saves nothing. With
+    dry_run=false it saves everything, or nothing if any row has a problem. An
+    existing SKU is updated; base units and presentation factors never change.
+    """
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Send the template as an .xlsx file"
+        )
+    content = file.file.read(MAX_IMPORT_BYTES + 1)
+    if len(content) > MAX_IMPORT_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The file is larger than 10 MB")
+    result = import_service.import_catalog(session, user, read_template(content), dry_run)
+    report = ImportReport(
+        dry_run=result.dry_run,
+        created=dict(result.created),
+        updated=dict(result.updated),
+        errors=[ImportProblem(sheet=e.sheet, row=e.row, message=e.message) for e in result.errors],
+    )
+    code = status.HTTP_422_UNPROCESSABLE_CONTENT if report.errors else status.HTTP_200_OK
+    return JSONResponse(report.model_dump(), status_code=code)

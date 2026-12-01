@@ -324,3 +324,23 @@ class SupplierPage(BaseModel):
 
     items: list[SupplierOut]
     total: int
+
+
+# ---------- import (HU-10) ----------
+
+
+class ImportProblem(BaseModel):
+    """A problem in one row of one sheet of the template (row 0 = the whole file or sheet)."""
+
+    sheet: str
+    row: int
+    message: str
+
+
+class ImportReport(BaseModel):
+    """Result of an import: what was (or would be) created and updated, or the problems."""
+
+    dry_run: bool
+    created: dict[str, int]
+    updated: dict[str, int]
+    errors: list[ImportProblem]
