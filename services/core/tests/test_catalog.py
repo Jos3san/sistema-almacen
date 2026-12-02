@@ -1,31 +1,18 @@
 """Tests for the catalog API against a real PostgreSQL (docs/09).
 
-The database is created with infra's init scripts and migrated as core_owner;
-the API runs as core_app, exactly as in Compose. Tokens are signed with a test
-key and carry the permissions of each default profile (docs/06 D2).
+The database, the app client and the tokens come from conftest.py. Tokens carry
+the permissions of each default profile (docs/06 D2).
 """
 
-import os
-import time
-from collections.abc import Callable, Iterator
 from io import BytesIO
 from pathlib import Path
 
-import jwt
 import pytest
-from alembic import command
-from alembic.config import Config
-from almacen_security import TokenValidator
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError
-from testcontainers.community.postgres import PostgresContainer
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
-INIT_DIR = SERVICE_DIR.parents[1] / "infra" / "postgres" / "init"
 OWNER = [
     "catalog.manage",
     "price.edit",
@@ -38,85 +25,6 @@ OWNER = [
 ]
 SELLER = ["stock.read", "customer.manage", "order.create"]
 COURIER = ["stock.read", "dispatch.deliver"]
-TABLES = (
-    "customers, suppliers, audit_log, minimum_stock, price_tiers, presentations, products, "
-    "locations, brands, categories"
-)
-
-
-@pytest.fixture(scope="module")
-def database_urls(postgres_image) -> Iterator[dict[str, str]]:
-    """PostgreSQL with infra's init scripts, migrated to the latest version."""
-    container = (
-        PostgresContainer(postgres_image, username="postgres", password="admin", driver="psycopg")
-        .with_env("CORE_OWNER_PASSWORD", "owner")
-        .with_env("CORE_APP_PASSWORD", "app")
-        .with_env("AUTH_OWNER_PASSWORD", "auth-owner")
-        .with_env("AUTH_APP_PASSWORD", "auth-app")
-        .with_volume_mapping(str(INIT_DIR), "/docker-entrypoint-initdb.d", "ro")
-    )
-    with container as postgres:
-        address = f"{postgres.get_container_host_ip()}:{postgres.get_exposed_port(5432)}"
-        urls = {
-            "owner": f"postgresql+psycopg://core_owner:owner@{address}/core_db",
-            "app": f"postgresql+psycopg://core_app:app@{address}/core_db",
-        }
-        os.environ["MIGRATION_DATABASE_URL"] = urls["owner"]
-        command.upgrade(Config(str(SERVICE_DIR / "alembic.ini")), "head")
-        yield urls
-
-
-@pytest.fixture(scope="module")
-def private_key() -> rsa.RSAPrivateKey:
-    """Test key pair standing in for auth's keys."""
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-
-@pytest.fixture
-def client(database_urls, private_key, tmp_path) -> Iterator[TestClient]:
-    """The core app running as core_app, with empty catalog tables."""
-    from core.db import get_engine
-    from core.main import app
-    from core.security import get_token_validator
-
-    owner_engine = create_engine(database_urls["owner"])
-    with owner_engine.begin() as connection:
-        connection.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
-    owner_engine.dispose()
-
-    key_path = tmp_path / "jwt_public.pem"
-    key_path.write_bytes(
-        private_key.public_key().public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-    )
-    app_engine = create_engine(database_urls["app"])
-    validator = TokenValidator(key_path, issuer="auth", audience="almacen")
-    app.dependency_overrides[get_engine] = lambda: app_engine
-    app.dependency_overrides[get_token_validator] = lambda: validator
-    yield TestClient(app)
-    app.dependency_overrides.clear()
-    app_engine.dispose()
-
-
-@pytest.fixture
-def as_user(private_key) -> Callable[[list[str]], dict[str, str]]:
-    """Return a function that gives the Authorization header of a user with those permissions."""
-
-    def _headers(permissions: list[str]) -> dict[str, str]:
-        now = int(time.time())
-        claims = {
-            "sub": "user-1",
-            "name": "Usuario Ejemplo",
-            "perms": permissions,
-            "iss": "auth",
-            "aud": "almacen",
-            "iat": now,
-            "exp": now + 900,
-        }
-        return {"Authorization": f"Bearer {jwt.encode(claims, private_key, algorithm='RS256')}"}
-
-    return _headers
 
 
 @pytest.fixture

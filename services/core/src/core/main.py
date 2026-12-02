@@ -17,6 +17,7 @@ from core.db import get_engine
 from core.errors import BusinessRuleError, ConflictError, DomainError, NotFoundError
 from core.logging_config import configure_logging, request_id_var
 from core.security import guard
+from core.stock.api import router as stock_router
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ access_logger = logging.getLogger("core.access")
 
 app = FastAPI(title="core")
 app.include_router(catalog_router)
+app.include_router(stock_router)
 
 _ERROR_STATUS = {
     NotFoundError: status.HTTP_404_NOT_FOUND,

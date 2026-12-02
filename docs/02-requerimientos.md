@@ -26,7 +26,7 @@ Actualizados con la entrevista del 27/10/2026. Prioridad: **MVP** (diciembre 202
 | RF-10 | Stock físico, reservado y disponible. | MVP |
 | RF-11 | Indicador de stock bajo en pantalla, según el mínimo de cada producto en cada ubicación. | MVP |
 | RF-32 | Carga inicial de stock por ubicación desde Excel (conteo físico), una sola vez por ubicación; queda como movimiento de inventario inicial. | MVP |
-| RF-33 | Alertas de stock mínimo al dueño (WhatsApp/correo). | Luego |
+| RF-33 | Alertas de stock mínimo al dueño (WhatsApp/correo): un **resumen 3 veces al día** (inicio del día, mediodía y tarde-noche) con los productos bajo su mínimo por ubicación. Horas exactas por confirmar con el dueño. | Luego |
 
 ### Pedidos y nota de venta
 | Código | Requerimiento | Prioridad |

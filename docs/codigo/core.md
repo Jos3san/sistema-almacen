@@ -2,10 +2,10 @@
 
 Explicación en español de cada archivo y función de `services/core`. Se actualiza **en el mismo Pull Request** que cambia el código (convención en CLAUDE.md). En el código, los comentarios y *docstrings* van en inglés.
 
-Última actualización: 01/12/2026 · Semana 4 (catálogo completo: clientes, proveedores e importación desde Excel).
+Última actualización: 02/12/2026 · Semana 5 (stock: ingresos, transferencias, ajustes, kardex y límites entre módulos).
 
 ## Qué es `core`
-El servicio principal del sistema: catálogo, stock, pedidos y despachos (docs/06 D1.2, ADR-0003). Por ahora responde si está vivo y si puede hablar con su base de datos; el negocio se agrega desde la semana 4.
+El servicio principal del sistema: catálogo, stock, pedidos y despachos (docs/06 D1.2, ADR-0003). Hoy tiene el catálogo (semana 4) y el stock (semana 5); pedidos y despachos llegan en las semanas 6 y 7.
 
 ## Estructura
 ```
@@ -27,16 +27,18 @@ services/core/
 │       ├── db.py       conexión a PostgreSQL, Base de las tablas y sesión por petición
 │       ├── errors.py   errores del dominio (404, 409, 422)
 │       ├── audit/      registro de auditoría (solo inserciones)
-│       ├── catalog/    catálogo: models, schemas, repository, service, api
+│       ├── catalog/    catálogo: models, schemas, repository, service, api y public (fachada)
+│       ├── stock/      stock: saldos, kardex, ingresos, transferencias y ajustes
 │       ├── logging_config.py  logs en JSON por la salida estándar
 │       ├── security.py  validador de tokens y guardia de endpoints (usa libs/security)
 │       └── main.py     crea la aplicación FastAPI y sus rutas
 └── tests/
     ├── test_health.py        pruebas de /health
     ├── test_health_ready.py  pruebas de /health/ready contra un PostgreSQL real
-    ├── conftest.py           fixtures compartidas (imagen de PostgreSQL leída de compose.yaml)
+    ├── conftest.py           fixtures compartidas: un PostgreSQL migrado para toda la sesión, cliente como core_app, tokens de prueba
     ├── test_logging.py       pruebas de los logs: JSON, request id y datos sensibles
     ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (37: clientes, proveedores e importación)
+    ├── test_stock.py         pruebas del stock (12), incluida la de concurrencia
     ├── test_me.py            pruebas de GET /v1/me con tokens reales (T-11)
     └── test_migrations.py    pruebas de los usuarios de la base y de las migraciones
 ```
@@ -122,6 +124,63 @@ Los tests usan **la plantilla real del repositorio**: si la plantilla y el impor
 **Auditoría** (`audit/`): `audit.record(...)` agrega una entrada en la transacción de quien llama: si el cambio se deshace, la entrada también. Quién la hizo sale del token (core no le pregunta a auth). La migración le quita a `core_app` UPDATE, DELETE y TRUNCATE sobre `audit_log`: aunque el código tuviera un error, la auditoría no se puede alterar (lo prueba un test).
 
 **Migración** `20261125_b7c1d2e3f4a5_catalog_and_audit_log.py`: crea las tablas con todas sus restricciones (`factor >= 1`, `price > 0`, SKU único sin importar mayúsculas…), índices para buscar por nombre y el `REVOKE` de la auditoría.
+
+## Stock (`src/core/stock/`, semana 5)
+Diseño completo y decisiones del 02/12 en **docs/09-modelo-fisico.md** (sección "Stock"). La idea central: **hay una sola forma de cambiar el stock**, la función `apply_movements()`. Ingresos, transferencias y ajustes aprobados (y después despachos y devoluciones) pasan todos por ella.
+
+| Archivo | Capa | Qué hace |
+| --- | --- | --- |
+| `models.py` | Tablas | `StockBalance` (saldo por producto y ubicación: físico y reservado; `available` = físico − reservado), `StockMovement` (el kardex), `Receipt`/`ReceiptLine`, `Transfer`/`TransferLine`, `Adjustment`/`AdjustmentLine` |
+| `repository.py` | Consultas | `lock_balances` crea el saldo si no existe y lo **bloquea** con `SELECT ... FOR UPDATE`, siempre ordenado por (producto, ubicación); kardex paginado (lo más nuevo primero); suma de movimientos; listas de documentos |
+| `service.py` | Reglas | `apply_movements`, `create_receipt`, `create_transfer`, `request_adjustment`, `decide_adjustment`, `equivalence` y `stock_view` |
+| `schemas.py` | Entrada y salida | Cantidades enteras; la transferencia exige ubicaciones distintas; el ajuste no acepta 0; el motivo es `LOSS`, `DAMAGE` o `COUNT` |
+| `api.py` | HTTP | Endpoints y permisos (ver "Rutas disponibles") |
+
+**Qué hace `apply_movements()`, paso a paso:**
+1. **Bloquea** los saldos involucrados, siempre en el mismo orden. Si dos personas tocan el mismo producto a la vez, la segunda **espera** a que la primera termine (regla 11). El orden fijo evita que dos operaciones se esperen mutuamente para siempre (*deadlock*); si PostgreSQL igual detecta uno, `retry_once_on_deadlock` reintenta una vez.
+2. **Revisa las reglas**: el físico nunca baja de 0, nunca baja de lo reservado para pedidos, y una transferencia solo mueve lo **disponible** (regla 2). Si algo falla lanza `BusinessRuleError` (422) y **nada** se guarda.
+3. **Actualiza** el saldo y escribe el movimiento en el kardex con el saldo resultante (`balance_after`).
+
+Debe correr dentro de la transacción de quien la llama: el documento (ingreso, transferencia…), sus movimientos y la auditoría se guardan juntos o no se guarda nada.
+
+| Operación | Efecto en el stock |
+| --- | --- |
+| Ingreso (UC-11) | + cantidad × factor de la presentación, en unidad base. El factor queda **congelado** en la línea (3 CAJA de 12 = 36) |
+| Transferencia (UC-12) | − en el origen y + en el destino, en el acto (en el MVP no hay "en tránsito") |
+| Ajuste (UC-13, UC-14) | Al pedirlo **no mueve nada** (`PENDING`). Solo al aprobarlo (`adjustment.approve`, el dueño). Se decide una sola vez: aprobar o rechazar de nuevo da 409 |
+
+**Tres defensas contra un stock negativo:** el código (`apply_movements`), los `CHECK` de la base (`physical >= 0`, `reserved <= physical`…) y los permisos de la base: `core_app` **no puede** modificar ni borrar `stock_movements` (solo insertar). El kardex es un historial que nadie reescribe (regla 1, ADR-0009).
+
+**El saldo es un caché del kardex** (decisión 6): `stock_balances` existe para leer rápido, pero la verdad es la suma de los movimientos. Un test lo comprueba.
+
+**Fachada del catálogo** (`catalog/public.py`): el stock necesita saber si un producto, una presentación o una ubicación existen, pero **no** debe usar las tablas ni el servicio del catálogo directamente. `public.py` le entrega solo lo necesario (datos simples, `dataclass`) con funciones como `get_presentation`, `search_products` o `minimum_stock`. Así el catálogo puede cambiar por dentro sin romper el stock, y si un día el stock se separa en otro servicio, esas funciones se vuelven llamadas HTTP.
+
+**Límites entre módulos con import-linter** (DT-1, disparado el 02/12): en `pyproject.toml`, `[tool.importlinter]` define dos contratos que la CI revisa:
+1. El catálogo **no** importa nada del stock.
+2. El stock usa el catálogo **solo** a través de `core.catalog.public`.
+
+Si alguien rompe un límite, `uv run lint-imports` falla y el PR no se puede fusionar. Se probó rompiéndolo a propósito.
+
+**Migración** `20261202_fda01c9ce615_stock.py`: crea las tablas con sus `CHECK`, el índice del kardex, el `REVOKE` sobre `stock_movements` y un índice único parcial que permite **un solo conteo inicial por ubicación** (UC-09, llega en la parte 2).
+
+**Tests** (`tests/test_stock.py`):
+
+| Test | Qué comprueba |
+| --- | --- |
+| `test_stock_endpoints_need_their_permissions` | 401 sin token; 403 sin el permiso |
+| `test_receipt_adds_quantity_times_factor` | 3 CAJA + 5 UNIDAD = 41, equivalencia "3 CAJA + 5 UNIDAD" y una línea en el kardex |
+| `test_transfer_moves_available_stock_between_locations` | Origen baja, destino sube, ambos en el kardex |
+| `test_transfer_cannot_move_more_than_available` | Mover más de lo disponible da 422 y nada cambia |
+| `test_adjustment_moves_stock_only_when_approved` | Pedir no mueve, aprobar sí, decidir dos veces da 409 |
+| `test_rejected_adjustment_does_not_move_stock` | Rechazar no mueve |
+| `test_adjustment_cannot_leave_negative_stock` | Un ajuste que dejaría negativo da 422 y sigue pendiente |
+| `test_low_stock_is_marked` | Bajo el mínimo de esa ubicación se marca (RF-11) |
+| `test_balance_equals_the_sum_of_the_kardex` | Saldo = suma de movimientos (decisión 6) |
+| `test_the_kardex_cannot_be_edited_or_deleted` | `core_app` no puede hacer UPDATE ni DELETE en el kardex |
+| `test_the_database_rejects_negative_stock_even_without_the_code` | El `CHECK` de la base rechaza un saldo negativo |
+| `test_concurrent_transfers_never_oversell` | 10 transferencias de 1 unidad **a la vez** con solo 5 disponibles: exactamente 5 pasan y el saldo final es exacto |
+
+**Por qué importa el test de concurrencia:** sin el bloqueo, dos vendedores podrían ver "queda 1" al mismo tiempo y llevarse los dos esa misma unidad. El test usa 10 hilos (`ThreadPoolExecutor`), cada uno con su propia conexión, contra un PostgreSQL real: si alguien quitara el `FOR UPDATE`, fallaría.
 
 ## Seguridad (`src/core/security.py` y `GET /v1/me`, T-11)
 | Elemento | Qué es | Para qué |
@@ -213,8 +272,9 @@ Comandos (desde `services/core`):
 | `uv run pytest` | Corre todos los tests |
 | `uv run ruff format .` | Formatea el código (espacios, comillas, sangrías) |
 | `uv run ruff check .` | Revisa errores y estilo; con `--fix` arregla lo que puede solo |
+| `uv run lint-imports` | Revisa los límites entre módulos (el stock solo usa `catalog.public`) |
 
-**Rutina antes de cada commit:** `ruff format .` → `ruff check .` → `pytest`. Los tres deben quedar en verde; la CI (semana 2) correrá lo mismo en cada Pull Request.
+**Rutina antes de cada commit:** `ruff format .` → `ruff check .` → `lint-imports` → `pytest`. Los tres deben quedar en verde; la CI (semana 2) correrá lo mismo en cada Pull Request.
 
 ## Imagen Docker (`Dockerfile` y `/.dockerignore`)
 La imagen empaqueta `core` con Python y sus dependencias para que corra igual en tu PC, en la CI y en el servidor (docs/06 D1.5).
@@ -263,6 +323,12 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `GET`, `POST /v1/customers`, `PATCH /v1/customers/{id}` | Búsqueda paginada / cliente | `customer.manage` | Semana 4 |
 | `POST /v1/catalog/import?dry_run=true` (archivo `.xlsx`) | Informe: creados, actualizados y errores por hoja y fila (200 o 422) | `catalog.import` (y `cost.view` si el archivo trae costos) | Semana 4 |
 | `GET /v1/suppliers` · `POST`, `PATCH /v1/suppliers/{id}` | Búsqueda paginada / proveedor | Listar: `supplier.manage` o `stock.receive`; escribir: `supplier.manage` | Semana 4 |
+| `GET /v1/stock?q=&location_id=` | Físico, reservado, disponible, mínimo y equivalencia por ubicación | `stock.read` | Semana 5 |
+| `GET /v1/kardex?product_id=&location_id=` | Movimientos, lo más nuevo primero | `kardex.read` | Semana 5 |
+| `GET`, `POST /v1/receipts` | Ingresos | `stock.receive` | Semana 5 |
+| `GET`, `POST /v1/transfers` | Transferencias | `stock.transfer` | Semana 5 |
+| `GET`, `POST /v1/adjustments` (`?status=PENDING`) | Ajustes propuestos | `adjustment.request` | Semana 5 |
+| `POST /v1/adjustments/{id}/approve` · `/reject` | El ajuste decidido | `adjustment.approve` | Semana 5 |
 
 ## Cómo se levanta
 core corre dentro del entorno de Docker Compose, detrás del gateway Caddy: se usa en `http://localhost/api/core/...` (por ejemplo `http://localhost/api/core/docs`). Comandos y explicación en [infra.md](infra.md).
