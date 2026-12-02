@@ -47,6 +47,11 @@ jobs:
       - name: Lint (Ruff)
         run: uv run ruff check .
 
+      # Module boundaries inside core (ADR-0003, DT-1): stock may use the catalog only
+      # through core.catalog.public.
+      - name: Module boundaries (import-linter)
+        run: uv run lint-imports
+
       # Testcontainers starts a real PostgreSQL with the runner's Docker.
       - name: Run tests (pytest)
         run: uv run pytest -v

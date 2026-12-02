@@ -27,6 +27,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "fastapi[standard]>=0.165.0",
+    "import-linter>=2.17",
     "pytest>=9.2.0",
     "ruff>=0.17.5",
     "testcontainers[postgres]>=4.15.0",
@@ -51,3 +52,29 @@ max-complexity = 10
 
 [tool.uv.sources]
 almacen-security = { path = "../../libs/security" }
+
+# Module boundaries inside core (ADR-0003, DT-1): checked in CI with "lint-imports".
+[tool.importlinter]
+root_package = "core"
+
+[[tool.importlinter.contracts]]
+name = "The catalog does not depend on the stock"
+type = "forbidden"
+source_modules = ["core.catalog"]
+forbidden_modules = ["core.stock"]
+
+[[tool.importlinter.contracts]]
+name = "Stock uses the catalog only through core.catalog.public"
+type = "forbidden"
+source_modules = ["core.stock"]
+forbidden_modules = [
+    "core.catalog.api",
+    "core.catalog.import_service",
+    "core.catalog.importer",
+    "core.catalog.models",
+    "core.catalog.repository",
+    "core.catalog.schemas",
+    "core.catalog.service",
+]
+# core.catalog.public itself uses the catalog's internals: that path is allowed.
+allow_indirect_imports = true

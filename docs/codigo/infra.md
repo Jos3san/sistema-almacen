@@ -101,7 +101,7 @@ GitHub Actions corre esto en una máquina limpia en cada PR y en cada push a `ma
 
 | Job | Pasos | Qué protege |
 | --- | --- | --- |
-| `core / lint and tests` | Descarga el código, instala uv 0.13.6, `uv sync --locked`, Ruff (formato y lint, con reglas de seguridad `S` y complejidad `C90`), pytest, **pip-audit** | Estilo, errores y comportamiento, con un PostgreSQL real levantado por Testcontainers. `--locked` falla si `uv.lock` no coincide con `pyproject.toml`. pip-audit falla si una dependencia tiene una vulnerabilidad conocida (CVE) |
+| `core / lint and tests` | Descarga el código, instala uv 0.13.6, `uv sync --locked`, Ruff (formato y lint, con reglas de seguridad `S` y complejidad `C90`), **import-linter** (límites entre módulos, desde el 02/12), pytest, **pip-audit** | Estilo, errores, que un módulo no use las partes internas de otro y comportamiento, con un PostgreSQL real levantado por Testcontainers. `--locked` falla si `uv.lock` no coincide con `pyproject.toml`. pip-audit falla si una dependencia tiene una vulnerabilidad conocida (CVE) |
 | `core / Docker image` | `docker build` con contexto en la raíz, igual que en local (no publica nada), y **Trivy** | Que el Dockerfile siga funcionando y que la imagen no tenga vulnerabilidades altas o críticas que ya tengan arreglo |
 
 | Decisión | Por qué |
