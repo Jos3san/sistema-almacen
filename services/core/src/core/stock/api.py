@@ -3,18 +3,21 @@
 from typing import Annotated
 
 from almacen_security import TokenClaims
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, UploadFile, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from core.db import get_session
+from core.excel import read_upload
 from core.security import guard
+from core.stock import initial_inventory, service
 from core.stock import repository as repo
-from core.stock import service
 from core.stock.models import Adjustment, Receipt, Transfer
 from core.stock.schemas import (
     AdjustmentCreate,
     AdjustmentOut,
     AdjustmentStatus,
+    InitialInventoryReport,
     MovementOut,
     Page,
     ProductStockOut,
@@ -33,6 +36,7 @@ Receiver = Annotated[TokenClaims, Depends(guard.require("stock.receive"))]
 Transferrer = Annotated[TokenClaims, Depends(guard.require("stock.transfer"))]
 AdjustmentRequester = Annotated[TokenClaims, Depends(guard.require("adjustment.request"))]
 AdjustmentApprover = Annotated[TokenClaims, Depends(guard.require("adjustment.approve"))]
+InitialLoader = Annotated[TokenClaims, Depends(guard.require("inventory.initial_load"))]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 
@@ -136,3 +140,30 @@ def reject_adjustment(
 ) -> AdjustmentOut:
     """Reject a pending adjustment: the stock does not change (UC-14)."""
     return service.decide_adjustment(session, user, adjustment_id, approve=False)
+
+
+@router.post(
+    "/locations/{location_id}/initial-inventory",
+    responses={
+        200: {"model": InitialInventoryReport, "description": "Checked (dry run) or loaded"},
+        409: {"description": "The location already has stock or an initial inventory"},
+        413: {"description": "File larger than 10 MB"},
+        422: {"model": InitialInventoryReport, "description": "Problems found: nothing was saved"},
+        **_ERRORS,
+    },
+)
+def load_initial_inventory(
+    location_id: int,
+    file: UploadFile,
+    user: InitialLoader,
+    session: DbSession,
+    dry_run: bool = True,
+) -> JSONResponse:
+    """Load the physical count of a location from Excel, only once per location (UC-09).
+
+    By default it only CHECKS the file (dry_run=true). With dry_run=false it
+    loads everything, or nothing if any row has a problem.
+    """
+    report = initial_inventory.load(session, user, location_id, read_upload(file), dry_run)
+    code = status.HTTP_422_UNPROCESSABLE_CONTENT if report.errors else status.HTTP_200_OK
+    return JSONResponse(report.model_dump(), status_code=code)

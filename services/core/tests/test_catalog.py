@@ -510,6 +510,23 @@ def test_reimport_updates_existing_skus(client, owner):
     assert [(t["min_quantity"], t["price"]) for t in unit["price_tiers"]] == [(1, "1.20")]
 
 
+def test_import_reports_impossible_numbers(client, owner):
+    """Infinity or a huge number is a problem of its row (422), never a server error."""
+    sheets = VALID_SHEETS | {
+        "Precios": [
+            ("P-0001", "UNIDAD", "Infinity", 1),
+            ("P-0001", "UNIDAD", 1, "Infinity"),
+            ("P-0001", "UNIDAD", 1, "1e40"),
+            ("P-0001", "UNIDAD", "1e40", 1),
+        ]
+    }
+
+    response = upload(client, owner, template_file(sheets))
+
+    assert response.status_code == 422
+    assert [error["row"] for error in response.json()["errors"]] == [2, 3, 4, 5]
+
+
 def test_import_is_all_or_nothing(client, owner):
     """One bad row (a changed base unit) and the good rows are not saved either."""
     upload(client, owner, template_file(VALID_SHEETS), dry_run=False)

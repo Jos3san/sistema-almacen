@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from core.audit import service as audit
 from core.catalog import repository as repo
-from core.catalog.importer import ParsedTemplate, ProductRow, RowError
+from core.catalog.importer import ParsedTemplate, ProductRow
 from core.catalog.models import (
     Brand,
     Category,
@@ -29,6 +29,7 @@ from core.catalog.models import (
     PriceTier,
     Product,
 )
+from core.excel import RowError
 
 
 @dataclass

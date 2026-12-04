@@ -18,10 +18,13 @@ Diseño: `docs/09-modelo-fisico.md` (sección "Stock"). Historias: `docs/07-back
 - [x] Consulta de stock con equivalencias y stock bajo (HU-15) y kardex (HU-20)
 - [x] `core_app` no puede modificar ni borrar el kardex; `CHECK` contra negativos
 - [x] 12 tests, incluido el de concurrencia (10 a la vez con 5 disponibles: pasan exactamente 5) y saldo = suma del kardex; 66 en core, 22 en auth y 15 en libs, todos en verde
-- [ ] PR fusionado
+- [x] PR fusionado (#40, 03/12)
 
 ## Stock, parte 2 (HU-14)
-- [ ] Inventario inicial desde Excel: plantilla mínima (SKU o código de barras + cantidad contada), `dry_run`, todo o nada, uno por ubicación
+- [x] Inventario inicial desde Excel: plantilla mínima (SKU o código de barras + cantidad contada), `dry_run`, todo o nada, uno por ubicación
+- [x] Lectura de Excel compartida en `core/excel.py`; corregido un error 500 de la importación del catálogo con números imposibles (`Infinity`)
+- [x] 11 tests nuevos; 77 en core
+- [ ] Entregar `Plantilla_Inventario_Inicial.xlsx` al dueño para el conteo de diciembre (N-07)
 - [ ] PR fusionado
 
 ## Staging (T-14)
