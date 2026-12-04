@@ -130,7 +130,7 @@ Si PostgreSQL detecta un bloqueo mutuo (*deadlock*, error `40P01`), la operació
 | **Ingreso** (UC-11) | `RECEIPT` +cantidad × factor por línea | Proveedor activo; factor congelado. La **asignación de faltantes** (RF-42) se conecta en la semana 6, cuando existan los pedidos: el servicio de stock ya deja el punto de enganche en la misma transacción |
 | **Transferencia** (UC-12) | `TRANSFER_OUT` −n en el origen y `TRANSFER_IN` +n en el destino, en la misma transacción | **Inmediata** en el MVP; solo se transfiere lo **disponible** (lo reservado es de otros pedidos) |
 | **Ajuste** (UC-13, UC-14) | `ADJUSTMENT` ±n por línea, **recién al aprobarse** | Cualquiera con `adjustment.request` propone con motivo; el dueño (`adjustment.approve`) aprueba o rechaza. Un ajuste negativo no puede dejar el físico por debajo de lo reservado (ver decisión 2) |
-| **Inventario inicial** (UC-09) | Un ajuste `INITIAL_COUNT` aprobado de una vez: `ADJUSTMENT` +n por producto | Una sola vez por ubicación (índice único); se sube con una plantilla simple (SKU o código de barras, cantidad), con `dry_run` por defecto y todo o nada, como la importación del catálogo |
+| **Inventario inicial** (UC-09) | Un ajuste `INITIAL_COUNT` aprobado de una vez: `ADJUSTMENT` +n por producto | Una sola vez por ubicación (índice único); se sube con una plantilla simple (SKU o código de barras, cantidad), con `dry_run` por defecto y todo o nada, como la importación del catálogo. Se rechaza (409) si la ubicación **ya tiene stock**: se contaría dos veces. No acepta el código de barras de una caja: la cantidad va en unidades base |
 | **Despacho y devolución** | `DISPATCH` y `RETURN` | Llegan en la semana 7, con despachos |
 
 ### API del stock (`/api/core/v1/...`)

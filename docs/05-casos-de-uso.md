@@ -89,8 +89,8 @@ Formato: **Actor · Precondición · Flujo principal · Alternos y errores · Re
   3. El dueño confirma.
   4. El sistema crea un ajuste INVENTARIO_INICIAL aprobado y, en una sola transacción, registra un movimiento AJUSTE por producto y actualiza `stock`.
 - **Alternos y errores**
-  - 2a. SKU inexistente, cantidad negativa o no numérica, producto repetido: la fila se marca con error y el resto se puede confirmar o corregir.
-  - 3a. La ubicación ya tiene un inventario inicial: se rechaza; las diferencias posteriores se corrigen con ajustes (UC-13).
+  - 2a. SKU inexistente, cantidad negativa o no numérica, producto repetido: la fila se marca con error y **no se carga nada** hasta corregir el archivo (todo o nada, decisión del 02/12).
+  - 3a. La ubicación ya tiene un inventario inicial o ya tiene stock: se rechaza; las diferencias posteriores se corrigen con ajustes (UC-13).
 - **Reglas:** 1, 13, 16. **Resultado:** la ubicación tiene stock y kardex desde cero.
 
 ### UC-10 Consultar stock disponible

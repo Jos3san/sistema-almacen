@@ -9,11 +9,11 @@ service, only these functions need a new implementation (for example, HTTP calls
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.catalog import repository as repo
-from core.catalog.models import Location, MinimumStock, Product, Supplier
+from core.catalog.models import Location, MinimumStock, Presentation, Product, Supplier
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,15 @@ class LocationInfo:
     id: int
     name: str
     active: bool
+
+
+@dataclass(frozen=True)
+class CodeMatch:
+    """The product behind a SKU or barcode, and how many base units that code stands for."""
+
+    product_id: int
+    active: bool
+    factor: int  # 1 for a SKU or product barcode; 12 for the barcode of a box of 12
 
 
 def _product_info(product: Product) -> ProductInfo:
@@ -85,6 +94,30 @@ def search_products(
     return [_product_info(p) for p in products], total
 
 
+def find_by_codes(session: Session, codes: Iterable[str]) -> dict[str, set[CodeMatch]]:
+    """Products by SKU (any case) or barcode, with the lowercase code as key.
+
+    A code can match two products (the SKU of one is the barcode of another):
+    the caller decides, so the wrong product is never picked silently.
+    """
+    wanted = {code.lower() for code in codes}
+    matches: dict[str, set[CodeMatch]] = {code: set() for code in wanted}
+    sku, barcode = func.lower(Product.sku), func.lower(Product.barcode)
+    for column in (sku, barcode):
+        rows = session.execute(select(column, Product.id, Product.active).where(column.in_(wanted)))
+        for code, product_id, active in rows:
+            matches[code].add(CodeMatch(product_id, active, 1))
+    box_barcode = func.lower(Presentation.barcode)
+    rows = session.execute(
+        select(box_barcode, Product.id, Product.active, Presentation.factor)
+        .join(Product, Product.id == Presentation.product_id)
+        .where(box_barcode.in_(wanted))
+    )
+    for code, product_id, active, factor in rows:
+        matches[code].add(CodeMatch(product_id, active, factor))
+    return matches
+
+
 def get_location(session: Session, location_id: int) -> LocationInfo | None:
     """A location, or None."""
     location = session.get(Location, location_id)
@@ -115,10 +148,12 @@ def minimum_stock(session: Session, product_ids: Iterable[int]) -> dict[tuple[in
 
 
 __all__ = [
+    "CodeMatch",
     "LocationInfo",
     "PresentationInfo",
     "ProductInfo",
     "active_locations",
+    "find_by_codes",
     "get_location",
     "get_presentation",
     "get_product",

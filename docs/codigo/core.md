@@ -2,7 +2,7 @@
 
 Explicación en español de cada archivo y función de `services/core`. Se actualiza **en el mismo Pull Request** que cambia el código (convención en CLAUDE.md). En el código, los comentarios y *docstrings* van en inglés.
 
-Última actualización: 02/12/2026 · Semana 5 (stock: ingresos, transferencias, ajustes, kardex y límites entre módulos).
+Última actualización: 03/12/2026 · Semana 5 (stock completo, con el inventario inicial desde Excel).
 
 ## Qué es `core`
 El servicio principal del sistema: catálogo, stock, pedidos y despachos (docs/06 D1.2, ADR-0003). Hoy tiene el catálogo (semana 4) y el stock (semana 5); pedidos y despachos llegan en las semanas 6 y 7.
@@ -26,6 +26,7 @@ services/core/
 │       ├── config.py   lee la configuración de las variables de entorno
 │       ├── db.py       conexión a PostgreSQL, Base de las tablas y sesión por petición
 │       ├── errors.py   errores del dominio (404, 409, 422)
+│       ├── excel.py    lectura de archivos Excel, compartida por catálogo y stock
 │       ├── audit/      registro de auditoría (solo inserciones)
 │       ├── catalog/    catálogo: models, schemas, repository, service, api y public (fachada)
 │       ├── stock/      stock: saldos, kardex, ingresos, transferencias y ajustes
@@ -39,6 +40,7 @@ services/core/
     ├── test_logging.py       pruebas de los logs: JSON, request id y datos sensibles
     ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (37: clientes, proveedores e importación)
     ├── test_stock.py         pruebas del stock (12), incluida la de concurrencia
+    ├── test_initial_inventory.py  pruebas del inventario inicial (10) con la plantilla real
     ├── test_me.py            pruebas de GET /v1/me con tokens reales (T-11)
     └── test_migrations.py    pruebas de los usuarios de la base y de las migraciones
 ```
@@ -113,7 +115,8 @@ La base repite las reglas como `CHECK`/`UNIQUE` (ADR-0010): si el código fallar
 
 | Archivo | Qué hace |
 | --- | --- |
-| `importer.py` | **Lee** el Excel: revisa que estén las hojas y los encabezados, convierte cada celda a su tipo (texto, entero, monto con 2 decimales, TIENDA/ALMACEN, SI/NO) y **junta todos los errores** con hoja y fila, en español, para corregir el archivo de una vez. Detecta las filas de ejemplo de la plantilla. Usa `defusedxml`: un archivo manipulado no puede agotar la memoria con trucos de XML |
+| `core/excel.py` | Lo **genérico**, que también usa el inventario inicial: recibe el archivo (`.xlsx` de hasta 10 MB), revisa hojas y encabezados, lee textos y enteros y **junta todos los errores** con hoja y fila, en español, para corregir el archivo de una vez. Detecta las filas de ejemplo. Usa `defusedxml`: un archivo manipulado no puede agotar la memoria con trucos de XML |
+| `importer.py` | Lo **propio de esta plantilla**: qué columnas tiene cada hoja y cómo se convierte cada fila (montos con 2 decimales, TIENDA/ALMACEN, SI/NO) |
 | `import_service.py` | **Aplica** lo leído en **una sola transacción**: crea o actualiza por SKU (decisión del 01/12), crea las categorías y marcas que falten, reemplaza los precios de cada presentación, exige un precio desde 1, y no deja cambiar la unidad base ni el factor. **Todo o nada**: si hay un solo error, se deshace todo. Con `dry_run` revisa todo, incluidas las reglas de la base, y deshace al final |
 | `api.py` → `POST /v1/catalog/import` | Permiso `catalog.import`. Solo `.xlsx` de hasta 10 MB. **Por defecto solo revisa** (`dry_run=true`): para guardar hay que pedirlo con `dry_run=false`. Responde 200 con lo creado y actualizado, o 422 con la lista de problemas |
 
@@ -161,9 +164,20 @@ Debe correr dentro de la transacción de quien la llama: el documento (ingreso, 
 
 Si alguien rompe un límite, `uv run lint-imports` falla y el PR no se puede fusionar. Se probó rompiéndolo a propósito.
 
-**Migración** `20261202_fda01c9ce615_stock.py`: crea las tablas con sus `CHECK`, el índice del kardex, el `REVOKE` sobre `stock_movements` y un índice único parcial que permite **un solo conteo inicial por ubicación** (UC-09, llega en la parte 2).
+**Migración** `20261202_fda01c9ce615_stock.py`: crea las tablas con sus `CHECK`, el índice del kardex, el `REVOKE` sobre `stock_movements` y un índice único parcial que permite **un solo conteo inicial por ubicación** (UC-09).
 
-**Tests** (`tests/test_stock.py`):
+**Inventario inicial** (`initial_inventory.py`, HU-14): el dueño sube el conteo físico de **una** ubicación con `docs/plantillas/Plantilla_Inventario_Inicial.xlsx` (código y cantidad). Por defecto solo revisa (`dry_run=true`); con `dry_run=false` guarda todo o nada. Termina en un ajuste `INITIAL_COUNT` ya aprobado, que mueve el stock por `apply_movements()` como todo lo demás.
+
+| Situación | Respuesta | Por qué |
+| --- | --- | --- |
+| La ubicación ya tiene inventario inicial | 409 | Regla 16: se carga una sola vez; después se usan ajustes |
+| La ubicación ya tiene stock (por ejemplo, un ingreso) | 409 | El conteo ya incluye esa mercadería: se contaría dos veces |
+| Código de barras de una caja | Error en la fila | Escribir "3" por 3 cajas de 12 cargaría 3 unidades en vez de 36 |
+| Código que corresponde a dos productos | Error en la fila | El sistema no adivina |
+| Producto repetido, inexistente o inactivo; cantidad negativa o con decimales | Error en la fila | Se reportan todas las filas con problemas a la vez |
+| Dos cargas al mismo tiempo (doble clic) | Solo entra una | Bloqueo de saldos e índice único de la base |
+
+**Tests** (`tests/test_stock.py`; los del inventario inicial están en `tests/test_initial_inventory.py`):
 
 | Test | Qué comprueba |
 | --- | --- |
@@ -329,6 +343,7 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `GET`, `POST /v1/transfers` | Transferencias | `stock.transfer` | Semana 5 |
 | `GET`, `POST /v1/adjustments` (`?status=PENDING`) | Ajustes propuestos | `adjustment.request` | Semana 5 |
 | `POST /v1/adjustments/{id}/approve` · `/reject` | El ajuste decidido | `adjustment.approve` | Semana 5 |
+| `POST /v1/locations/{id}/initial-inventory?dry_run=true` (archivo `.xlsx`) | Productos y unidades, o errores por fila (200, 409 o 422) | `inventory.initial_load` | Semana 5 |
 
 ## Cómo se levanta
 core corre dentro del entorno de Docker Compose, detrás del gateway Caddy: se usa en `http://localhost/api/core/...` (por ejemplo `http://localhost/api/core/docs`). Comandos y explicación en [infra.md](infra.md).

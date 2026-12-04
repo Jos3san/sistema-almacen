@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import exists, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
@@ -45,6 +45,26 @@ def balances_of(
         return {}
     rows = session.scalars(select(StockBalance).where(StockBalance.product_id.in_(ids)))
     return {(row.product_id, row.location_id): row for row in rows}
+
+
+def location_has_stock(session: Session, location_id: int) -> bool:
+    """Tell whether any product has physical stock in this location."""
+    return session.scalar(
+        select(exists().where(StockBalance.location_id == location_id, StockBalance.physical != 0))
+    )
+
+
+def has_initial_count(session: Session, location_id: int) -> bool:
+    """Tell whether the location already loaded its initial inventory (rule 16)."""
+    return session.scalar(
+        select(
+            exists().where(
+                Adjustment.location_id == location_id,
+                Adjustment.reason == "INITIAL_COUNT",
+                Adjustment.status == "APPROVED",
+            )
+        )
+    )
 
 
 def kardex(

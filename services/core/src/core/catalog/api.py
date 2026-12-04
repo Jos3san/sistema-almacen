@@ -39,6 +39,7 @@ from core.catalog.schemas import (
 )
 from core.db import get_session
 from core.errors import NotFoundError
+from core.excel import read_upload
 from core.security import guard
 
 router = APIRouter(prefix="/v1", tags=["catalog"])
@@ -304,7 +305,6 @@ def update_supplier(
 
 # ---------- import from the Excel template (HU-10) ----------
 
-MAX_IMPORT_BYTES = 10 * 1024 * 1024  # Same limit as the gateway (Caddy).
 CatalogImporter = Annotated[TokenClaims, Depends(guard.require("catalog.import"))]
 
 
@@ -326,14 +326,7 @@ def import_catalog(
     dry_run=false it saves everything, or nothing if any row has a problem. An
     existing SKU is updated; base units and presentation factors never change.
     """
-    if not (file.filename or "").lower().endswith(".xlsx"):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Send the template as an .xlsx file"
-        )
-    content = file.file.read(MAX_IMPORT_BYTES + 1)
-    if len(content) > MAX_IMPORT_BYTES:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The file is larger than 10 MB")
-    result = import_service.import_catalog(session, user, read_template(content), dry_run)
+    result = import_service.import_catalog(session, user, read_template(read_upload(file)), dry_run)
     report = ImportReport(
         dry_run=result.dry_run,
         created=dict(result.created),

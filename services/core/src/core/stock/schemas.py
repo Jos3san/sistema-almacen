@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from core.excel import RowError
+
 Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
@@ -156,6 +158,16 @@ class AdjustmentOut(_Out):
     decided_at: datetime | None
     notes: str | None
     lines: list[AdjustmentLineOut]
+
+
+class InitialInventoryReport(BaseModel):
+    """Result of loading a physical count: what was (or would be) loaded, or the problems."""
+
+    dry_run: bool
+    products: int = Field(description="Products with at least 1 unit counted")
+    units: int = Field(description="Total base units counted")
+    adjustment_id: int | None = Field(None, description="Null in a dry run or with problems")
+    errors: list[RowError]
 
 
 class Page[T](BaseModel):
