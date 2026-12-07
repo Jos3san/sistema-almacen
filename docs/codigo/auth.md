@@ -2,7 +2,7 @@
 
 Explicación en español del servicio de usuarios y sesiones (HU-01 a HU-05, T-12; docs/06 D1.3, D2). Se actualiza **en el mismo Pull Request** que cambia `services/auth`.
 
-Última actualización: 03/12/2026 · Semana 5 (gestión de usuarios, HU-04).
+Última actualización: 07/12/2026 · Semana 6 (permiso `payment.correct` para pedidos).
 
 ## Qué es `auth`
 El segundo microservicio. Guarda usuarios, perfiles y permisos en **su propia base** (`auth_db`), comprueba contraseñas y **firma** los tokens de acceso con su clave privada. Los demás servicios validan esos tokens con la clave pública **sin llamarlo** (ADR-0007): si auth se cae, nadie puede iniciar sesión, pero los tokens vigentes siguen funcionando hasta 15 minutos.
@@ -52,6 +52,8 @@ services/auth/
 | `audit_log` | Quién cambió a qué usuario, cuándo, y los datos antes y después (nunca contraseñas). `auth_app` no puede modificarla ni borrarla |
 
 La migración crea las tablas **y carga** el catálogo de permisos y los perfiles: una base nueva queda lista para usar.
+
+Un permiso nuevo llega con **su propia migración**, nunca editando la primera (que ya corrió en las bases existentes). Ejemplo: `20261207_…_payment_correct_permission.py` agrega `payment.correct` (pago negativo, solo el dueño) y se lo da al perfil `owner`; son 29 permisos.
 
 ## Reglas (`sessions/service.py`)
 | Regla | Cómo |

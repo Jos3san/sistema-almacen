@@ -321,6 +321,7 @@ Cada acción exige **un permiso**; los perfiles de docs/01 son solo paquetes de 
 | `order.close_shortage` | Cerrar lo por conseguir (el cliente no espera), también al despachar | UC-17, UC-22 | core |
 | `order.cancel` | Anular pedidos | UC-18 | core |
 | `payment.register` | Registrar pagos | UC-20, UC-25 | core |
+| `payment.correct` | Registrar un pago negativo: devolver dinero o corregir un error (07/12, decisión 5 de pedidos en docs/09) | UC-20 | core |
 | `dispatch.prepare` | Ver la bandeja de pendientes y marcar en preparación | UC-21 | core |
 | `dispatch.create` | Despachar (total o parcial), asignar repartidor, registrar nº de comprobante | UC-22 | core |
 | `dispatch.register_late` | Registrar pedidos y despachos hechos en papel en una contingencia | UC-23 | core |
@@ -355,6 +356,7 @@ Cada acción exige **un permiso**; los perfiles de docs/01 son solo paquetes de 
 | `order.close_shortage` | ✅ | ✅ | | |
 | `order.cancel` | ✅ | ✅ | | |
 | `payment.register` | ✅ | ✅ | | ✅ |
+| `payment.correct` | ✅ | | | |
 | `dispatch.prepare` | ✅ | | ✅ | |
 | `dispatch.create` | ✅ | | ✅ | |
 | `dispatch.register_late` | ✅ | | ✅ | |

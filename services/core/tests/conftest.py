@@ -30,9 +30,9 @@ INIT_DIR = REPO_DIR / "infra" / "postgres" / "init"
 # Every business table of core_db, emptied before each test (children first is not
 # needed: TRUNCATE ... CASCADE handles the foreign keys).
 TABLES = (
-    "stock_movements, stock_balances, receipt_lines, receipts, transfer_lines, transfers, "
-    "adjustment_lines, adjustments, customers, suppliers, audit_log, minimum_stock, "
-    "price_tiers, presentations, products, locations, brands, categories"
+    "payments, order_lines, orders, stock_movements, stock_balances, receipt_lines, receipts, "
+    "transfer_lines, transfers, adjustment_lines, adjustments, customers, suppliers, audit_log, "
+    "minimum_stock, price_tiers, presentations, products, locations, brands, categories"
 )
 
 
@@ -95,6 +95,8 @@ def client(database_urls, private_key, app_engine, tmp_path) -> Iterator[TestCli
     owner_engine = create_engine(database_urls["owner"])
     with owner_engine.begin() as connection:
         connection.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
+        # The counters are data of the migration: reset them instead of emptying them.
+        connection.execute(text("UPDATE document_counters SET last_number = 0"))
     owner_engine.dispose()
 
     key_path = tmp_path / "jwt_public.pem"

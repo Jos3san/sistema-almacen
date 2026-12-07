@@ -1,0 +1,167 @@
+"""HTTP endpoints of orders and payments (docs/09). Each one declares the permission it needs."""
+
+from typing import Annotated
+from uuid import UUID
+
+from almacen_security import TokenClaims
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from sqlalchemy.orm import Session
+
+from core.db import get_session
+from core.orders import repository as repo
+from core.orders import service
+from core.orders.schemas import (
+    CloseShortagesIn,
+    LineQuantityIn,
+    OrderCreate,
+    OrderLineIn,
+    OrderOut,
+    OrderStatus,
+    OrderSummaryOut,
+    Page,
+    PaymentIn,
+    PaymentOut,
+    ShortageOut,
+)
+from core.security import guard
+
+router = APIRouter(prefix="/v1", tags=["orders"])
+
+DbSession = Annotated[Session, Depends(get_session)]
+Reader = Annotated[TokenClaims, Depends(guard.require("order.read"))]
+Creator = Annotated[TokenClaims, Depends(guard.require("order.create"))]
+Updater = Annotated[TokenClaims, Depends(guard.require("order.update"))]
+ShortageCloser = Annotated[TokenClaims, Depends(guard.require("order.close_shortage"))]
+Canceller = Annotated[TokenClaims, Depends(guard.require("order.cancel"))]
+Cashier = Annotated[TokenClaims, Depends(guard.require("payment.register"))]
+ReportViewer = Annotated[TokenClaims, Depends(guard.require("report.view"))]
+Limit = Annotated[int, Query(ge=1, le=100)]
+Offset = Annotated[int, Query(ge=0)]
+
+_ERRORS = {
+    401: {"description": "Missing or invalid token"},
+    403: {"description": "Missing permission"},
+}
+_CHANGE_ERRORS = {
+    **_ERRORS,
+    404: {"description": "The order or line does not exist"},
+    409: {"description": "The order is closed, or changed meanwhile (retry)"},
+    422: {"description": "The change breaks a business rule"},
+}
+
+
+@router.post(
+    "/orders",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        200: {"model": OrderOut, "description": "Already created with this Idempotency-Key"},
+        409: {"description": "The Idempotency-Key belongs to another user"},
+        422: {"description": "Inactive customer, location or presentation, or no price"},
+        **_ERRORS,
+    },
+)
+def create_order(
+    body: OrderCreate,
+    user: Creator,
+    session: DbSession,
+    response: Response,
+    idempotency_key: Annotated[
+        UUID,
+        Header(
+            alias="Idempotency-Key",
+            description="A new UUID per order, created by the app; repeat it on retries",
+        ),
+    ],
+) -> OrderOut:
+    """Create an order: it reserves what is available and the rest stays to get (UC-16).
+
+    Retrying with the same Idempotency-Key returns the same order (200), never a copy.
+    """
+    order, created = service.create_order(session, user, body, idempotency_key)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return service.order_view(session, order)
+
+
+@router.get("/orders", responses=_ERRORS)
+def list_orders(
+    _: Reader,
+    session: DbSession,
+    status_filter: Annotated[OrderStatus | None, Query(alias="status")] = None,
+    seller_id: Annotated[str | None, Query(max_length=64)] = None,
+    customer_id: int | None = None,
+    number: int | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Page[OrderSummaryOut]:
+    """Orders, newest first, with total and payment status (UC-27)."""
+    items, total = service.list_orders(
+        session, status_filter, seller_id, customer_id, number, limit, offset
+    )
+    return Page[OrderSummaryOut](items=items, total=total)
+
+
+@router.get("/orders/{order_id}", responses={**_ERRORS, 404: {"description": "Not found"}})
+def get_order(order_id: int, _: Reader, session: DbSession) -> OrderOut:
+    """An order with its lines: reserved, to get and closed of each one."""
+    return service.get_order(session, order_id)
+
+
+@router.post("/orders/{order_id}/lines", responses=_CHANGE_ERRORS)
+def add_line(order_id: int, body: OrderLineIn, user: Updater, session: DbSession) -> OrderOut:
+    """Add a presentation to an open order (UC-17)."""
+    return service.order_view(session, service.add_line(session, user, order_id, body))
+
+
+@router.patch("/orders/{order_id}/lines/{line_id}", responses=_CHANGE_ERRORS)
+def change_line(
+    order_id: int, line_id: int, body: LineQuantityIn, user: Updater, session: DbSession
+) -> OrderOut:
+    """Set the total quantity of a line; 0 removes what was not dispatched (UC-17)."""
+    order = service.change_line(session, user, order_id, line_id, body)
+    return service.order_view(session, order)
+
+
+@router.post("/orders/{order_id}/close-shortages", responses=_CHANGE_ERRORS)
+def close_shortages(
+    order_id: int, body: CloseShortagesIn, user: ShortageCloser, session: DbSession
+) -> OrderOut:
+    """The customer does not wait: close what is still to get, of one line or all (RF-43)."""
+    return service.order_view(session, service.close_shortages(session, user, order_id, body))
+
+
+@router.post("/orders/{order_id}/cancel", responses=_CHANGE_ERRORS)
+def cancel_order(order_id: int, user: Canceller, session: DbSession) -> OrderOut:
+    """Cancel an order with nothing dispatched: its reservations go back (UC-18)."""
+    return service.order_view(session, service.cancel_order(session, user, order_id))
+
+
+@router.post(
+    "/orders/{order_id}/payments",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        **_ERRORS,
+        403: {"description": "Missing permission (a negative payment needs payment.correct)"},
+        404: {"description": "The order does not exist"},
+        409: {"description": "The order is cancelled"},
+    },
+)
+def add_payment(order_id: int, body: PaymentIn, user: Cashier, session: DbSession) -> PaymentOut:
+    """Register money received (UC-20). A negative amount returns money: owner only."""
+    if body.amount < 0 and not user.has("payment.correct"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "A negative payment needs payment.correct")
+    return service.add_payment(session, user, order_id, body)
+
+
+@router.get("/orders/{order_id}/payments", responses=_ERRORS)
+def list_payments(order_id: int, _: Cashier, session: DbSession) -> list[PaymentOut]:
+    """Payments of an order, oldest first."""
+    return repo.payments_of(session, order_id)
+
+
+@router.get("/shortages", responses=_ERRORS)
+def list_shortages(
+    _: ReportViewer, session: DbSession, location_id: int | None = None
+) -> list[ShortageOut]:
+    """Products that orders are waiting for, per location, oldest first (UC-30, RF-41)."""
+    return service.list_shortages(session, location_id)

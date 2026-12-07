@@ -6,8 +6,8 @@ Parte D4 del diseño (docs/06): tablas reales, claves, restricciones e índices 
 | --- | --- | --- |
 | auth: usuarios, perfiles, permisos y sesiones | `auth_db` | Hecho (22/11): ver docs/codigo/auth.md |
 | catálogo: productos, presentaciones, precios, ubicaciones, clientes, proveedores, auditoría | `core_db` | Hecho (25/11 – 01/12) |
-| **stock y kardex**: saldos, movimientos, ingresos, transferencias, ajustes, inventario inicial | `core_db` | **Diseño del 02/12** |
-| pedidos y pagos | `core_db` | Semana 6 |
+| stock y kardex: saldos, movimientos, ingresos, transferencias, ajustes, inventario inicial | `core_db` | Hecho (02/12 – 03/12) |
+| **pedidos y pagos** | `core_db` | **Diseño del 07/12**; parte 1 construida el 07/12 (falta la nota de venta) |
 | despachos | `core_db` | Semana 7 |
 
 ## Convenciones de todas las tablas
@@ -160,6 +160,84 @@ Si PostgreSQL detecta un bloqueo mutuo (*deadlock*, error `40P01`), la operació
 ### Riesgo anotado para la semana 7
 La regla 14 dice que un despacho registrado tarde (contingencia en papel) "se registra igual" aunque el stock no alcance. Con `physical >= 0` en la base, eso no es posible tal cual: se resolverá al diseñar despachos (por ejemplo, registrando primero el ajuste que corrige el error del papel). Queda anotado para no descubrirlo tarde.
 
+## Pedidos y pagos (semana 6)
+
+**Diseño aprobado el 07/12** (falta confirmar H-9 con el dueño). Aplica las reglas 2–6, 9–12 y 17–19 de docs/03. Los despachos (reglas 7, 8 y 14) llegan en la semana 7; aquí solo se deja el lugar para ellos (`dispatched_quantity`).
+
+```mermaid
+erDiagram
+  orders ||--|{ order_lines : contiene
+  orders ||--o{ payments : "se paga con"
+  customers ||--o{ orders : pide
+  order_lines }o--|| presentations : "precio y factor congelados"
+  order_lines }o--o{ stock_balances : "reserva en"
+```
+
+### Tablas
+| Tabla | Columnas | Restricciones e índices |
+| --- | --- | --- |
+| `orders` | `id`, `number` integer, `idempotency_key` uuid, `customer_id` → customers, `location_id` → locations (desde dónde se despacha), `delivery_mode` varchar(10), `status` varchar(20), `notes`, `seller_id`, `seller_name`, `created_at`, `updated_at` | Único `number`; único `idempotency_key`; `delivery_mode IN ('PICKUP', 'OWN_DELIVERY', 'AGENCY')`; `status IN ('PENDING', 'PREPARING', 'PARTIALLY_DISPATCHED', 'DISPATCHED', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED')`. Índices en (`status`, `id`), `customer_id` y `seller_id`. El estado **se recalcula** en cada operación (docs/03, "Estados del pedido"); en la semana 6 solo aparecen `PENDING` y `CANCELLED` |
+| `order_lines` | `id`, `order_id` → orders, `product_id`, `location_id` (copia del pedido), `presentation_id`, `quantity` (en la presentación), `factor` y `unit_price` (congelados), `base_quantity`, `reserved_quantity`, `dispatched_quantity`, `cancelled_quantity` | `quantity >= 1`; `factor >= 1`; `unit_price > 0`; `base_quantity = quantity × factor`; todas las cantidades `>= 0`; **`reserved + dispatched + cancelled <= base_quantity`** (invariante de docs/03). Índice parcial para la asignación de faltantes: (`product_id`, `location_id`, `order_id`) **solo de las líneas con algo por conseguir** |
+| `payments` | `id`, `order_id` → orders, `paid_at`, `amount` NUMERIC(12,2), `method` varchar(15), `notes`, `user_id`, `user_name` | `amount <> 0`; `method IN ('CASH', 'YAPE', 'TRANSFER')`. **`core_app` solo INSERT y SELECT**, como el kardex: un pago no se edita ni se borra (ver decisión 5) |
+| `document_counters` | `document_type` varchar(20) PK, `last_number` integer | `last_number >= 0`. Una fila por tipo (`ORDER`; `DISPATCH` en la semana 7) |
+
+Lo por conseguir de una línea **no se guarda**: se calcula (`base − reserved − dispatched − cancelled`), igual que el disponible del stock.
+
+### Cómo se reserva (sin romper el orden de bloqueo)
+La reserva vive en dos lugares que siempre deben coincidir: `stock_balances.reserved` y la suma de `order_lines.reserved_quantity` de ese producto y ubicación. Un test lo comprueba, como "saldo = suma del kardex".
+
+| Momento | Qué pasa, en una transacción |
+| --- | --- |
+| **Crear pedido** (UC-16) | 1) Si la `Idempotency-Key` ya existe, devuelve ese pedido (200). 2) Bloquea los saldos de sus productos en orden (regla 11). 3) Cada línea reserva `min(lo pedido, disponible)`; el resto queda por conseguir. 4) Toma el número de `document_counters` (regla 12). 5) Congela precio y factor, guarda y audita. Si dos reintentos llegan a la vez, el `UNIQUE` deja pasar uno y el otro recibe el pedido ya creado |
+| **Entra stock** (RF-42, regla 4) | Ingreso, transferencia (destino) y ajuste positivo: con los saldos ya bloqueados por `apply_movements`, se bloquean las líneas por conseguir de ese producto y ubicación **del pedido más antiguo al más nuevo** y se les reserva lo que alcance. La devolución se conecta en la semana 7 |
+| **Ajuste negativo por debajo de lo reservado** (decisión 2 del stock) | El ajuste se aprueba y se libera reserva **del pedido más nuevo al más antiguo** hasta que alcance; eso vuelve a "por conseguir" |
+| **Modificar, cerrar faltantes, anular** | Se leen los productos del pedido, se bloquean **primero sus saldos** y **después** el pedido y sus líneas. Si mientras tanto el pedido cambió de productos, se responde 409 y el vendedor reintenta |
+
+Orden único de bloqueo en todo core: **saldos → contador → pedido → líneas** (del más antiguo al más nuevo). Si aun así hay un *deadlock*, se reintenta una vez (como en el stock).
+
+### Operaciones
+| Operación (UC) | Reglas |
+| --- | --- |
+| **Crear** (UC-16) | Cliente activo; ubicación activa; producto y presentación activos con precio desde 1 (si no, 422). Precio = escala con mayor `min_quantity ≤ quantity` (regla 6). Una presentación no se repite en el mismo pedido |
+| **Modificar** (UC-17) | Agregar una línea o cambiar la cantidad de una línea, mientras el pedido no esté entregado ni anulado. Subir: reserva lo disponible y el resto queda por conseguir. Bajar: primero sale de lo por conseguir y después se libera reserva; nunca por debajo de lo despachado. Ver decisión 2 sobre el precio |
+| **Cerrar faltantes** (UC-17, RF-43, regla 17) | De una línea o de todas: lo por conseguir pasa a `cancelled_quantity`. Si lo que se lleva no completa la presentación de la línea, se aplica la **caja abierta** (decisión 2) |
+| **Anular** (UC-18, regla 9) | Solo si no se despachó nada (después de un despacho se cierra lo que falta, no se anula). Libera la reserva y lo por conseguir pasa a anulado. El número no se reutiliza |
+| **Pagos** (UC-20, regla 10) | Estado de pago calculado: `PENDING` (sin pagos), `PARTIAL` (adelanto) o `PAID`; si lo pagado supera el total, se muestra el **saldo a favor** del cliente |
+| **Por conseguir** (UC-30, RF-41) | Suma por producto y ubicación de lo por conseguir de los pedidos abiertos, con cuántos pedidos esperan y desde cuándo |
+| **Nota de venta** (UC-19, regla 19) | PDF A4 generado al pedirlo con las cantidades vigentes: lo cerrado o anulado ya no se cobra. Los datos del negocio (nombre, RUC, logo) salen de la configuración (`.env` y un archivo montado), **nunca del repo** |
+
+Total estimado del pedido = suma por línea de `unit_price × (base_quantity − cancelled_quantity) / factor`, redondeado a 2 decimales (reglas 6 y 18).
+
+### API de pedidos (`/api/core/v1/...`)
+| Endpoint | Permiso |
+| --- | --- |
+| `POST /orders` (encabezado `Idempotency-Key` obligatorio) | `order.create` |
+| `GET /orders` (filtros: estado, vendedor, cliente, número; paginado) y `GET /orders/{id}` | `order.read` |
+| `POST /orders/{id}/lines`, `PATCH /orders/{id}/lines/{line_id}` | `order.update` |
+| `POST /orders/{id}/close-shortages` (una línea o todas) | `order.close_shortage` |
+| `POST /orders/{id}/cancel` | `order.cancel` |
+| `GET /orders/{id}/sale-note.pdf` | `order.read` |
+| `POST /orders/{id}/payments`, `GET /orders/{id}/payments` | `payment.register`; un monto negativo exige además `payment.correct` (solo el dueño). El alcance del repartidor llega con despachos, semana 7 |
+| `GET /shortages?location_id=` | `report.view` |
+
+### Límites entre módulos
+Nace `core.orders`. Pedidos usa el catálogo por `catalog/public.py` y el stock por un `stock/public.py` nuevo; ni el catálogo ni el stock importan pedidos (import-linter). Pero el stock **sí necesita** avisar a pedidos (entra stock → asignar faltantes; ajuste negativo → liberar reservas). Se resuelve **invirtiendo la dependencia**: el stock define qué necesita (una interfaz con dos funciones) y pedidos la cumple; `main.py` las conecta al arrancar. Así el stock sigue sin conocer a pedidos y se podrían separar.
+
+### Decisiones de este diseño (aprobadas el 07/12)
+| # | Decisión | Por qué |
+| --- | --- | --- |
+| 1 | **Una nota de venta por pedido, con el número del pedido** (un solo contador; aprobado) | La nota es el pedido impreso; dos números para lo mismo confunden al cliente y al vendedor. La regla 19 ya dice que se reimprime con las cantidades vigentes |
+| 2 | **Se cobra según lo que el cliente realmente se lleva.** Al crear, agregar o cambiar la cantidad de una línea se toma la escala vigente. **Caja abierta**: si lo que se lleva no completa la presentación de la línea (pidió 1 cajón de 4 docenas y solo hay 2 docenas), las presentaciones completas conservan su precio y el resto se expresa **de la presentación más grande a la más chica** que se venden (cajón → docena → unidad), cada una con su precio: 2 docenas a precio de docena. Así también, 12 lápices sueltos se cobran como **1 docena** si la docena sale más barata que 12 unidades. Si un resto no completa ni la presentación vendible más chica (hay productos que no se venden por unidad), no se vende suelto: queda por conseguir o se cierra | Respuestas de Jossan del 07/12: "una vez que un cajón se abre, cambia a su versión menor" y "conviene venderle la docena completa en lugar de unidades". Las escalas están pensadas para mayoristas y suelen ir por docena o caja. Falta confirmar H-9 (misma presentación que baja de escala): la propuesta es recalcular, por el mismo principio |
+| 3 | Estados y códigos en inglés (`PENDING`, `PICKUP`, `CASH`...); la interfaz en español | Convención del código, como en el stock |
+| 4 | La `Idempotency-Key` es un UUID que genera el frontend por pedido. Si la usa otro usuario, 409 | Evita duplicados con mala señal (UC-16 4b) sin mostrar pedidos ajenos por accidente |
+| 5 | **Pagos solo se agregan**. Un error o una devolución de dinero se registra como **pago negativo** con nota, con el permiso nuevo `payment.correct` (solo el perfil Dueño). Nada se borra (aprobado) | Igual que el kardex: el dinero necesita historia completa |
+| 6 | La nota de venta se genera con una librería de PDF en Python puro, sin dependencias del sistema operativo | La imagen Docker sigue pequeña y Trivy revisa menos paquetes |
+
+### Preguntas para el dueño
+- H-9: si al cerrar faltantes la cantidad baja de la escala **en la misma presentación** (pidió 24 lápices a precio de 24 y se lleva 10), ¿se cobra con la escala de 10? (propuesta: sí, como la caja abierta)
+- ¿Qué datos lleva la nota de venta además de logo, RUC, cliente y productos? (dirección, teléfono, cuenta para Yape)
+- Saldo a favor (decisión 5): ¿se devuelve el dinero o queda como crédito?
+
 ## Equivalencias con docs/03
 | docs/03 | Tabla |
 | --- | --- |
@@ -173,4 +251,9 @@ La regla 14 dice que un despacho registrado tarde (contingencia en papel) "se re
 | auditoria | `audit_log` |
 | stock (saldo) | `stock_balances` |
 | movimiento_stock (kardex) | `stock_movements` |
+| pedido / pedido_detalle | `orders` / `order_lines` |
+| modalidad_entrega (RECOJO, REPARTO, AGENCIA) | `delivery_mode` (PICKUP, OWN_DELIVERY, AGENCY) |
+| estado_pago (PENDIENTE, ADELANTO, PAGADO) | calculado: PENDING, PARTIAL, PAID |
+| pago (EFECTIVO, YAPE, TRANSFERENCIA) | `payments` (CASH, YAPE, TRANSFER) |
+| contador de numeración (regla 12) | `document_counters` |
 | ingreso / transferencia / ajuste (+ detalle) | `receipts` / `transfers` / `adjustments` (+ `_lines`) |

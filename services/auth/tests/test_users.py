@@ -204,12 +204,12 @@ def test_unknown_user_is_404(client, owner):
 
 
 def test_catalogs_for_the_screen(client, owner):
-    """The 4 default profiles and the 28 permissions can be listed to assign them."""
+    """The 4 default profiles and the 29 permissions can be listed to assign them."""
     profiles = client.get("/v1/profiles", headers=owner).json()
 
     assert {p["code"] for p in profiles} == {"owner", "seller", "warehouse", "courier"}
     assert "order.create" in next(p for p in profiles if p["code"] == "seller")["permissions"]
-    assert len(client.get("/v1/permissions", headers=owner).json()) == 28
+    assert len(client.get("/v1/permissions", headers=owner).json()) == 29
 
 
 def test_the_audit_log_cannot_be_changed(client, database_urls):

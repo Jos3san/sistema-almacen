@@ -14,12 +14,13 @@ from sqlalchemy.orm import Session
 
 from core.audit import service as audit
 from core.catalog import public as catalog
+from core.db import retry_once_on_deadlock
 from core.errors import BusinessRuleError, ConflictError, NotFoundError
 from core.excel import RowError, SheetFormat, integer_cell, read_sheets, reject_example, text_cell
 from core.stock import repository as repo
 from core.stock.models import Adjustment, AdjustmentLine
 from core.stock.schemas import InitialInventoryReport
-from core.stock.service import Change, apply_movements, retry_once_on_deadlock
+from core.stock.service import Change, apply_movements
 
 SHEET = "Conteo"
 HEADERS = ["SKU o código de barras", "Cantidad contada (unidades base)"]
