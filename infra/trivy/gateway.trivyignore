@@ -1,0 +1,8 @@
+# Accepted vulnerabilities of the gateway image, each with a reason and an expiry.
+# When "exp" passes, Trivy reports it again and CI fails: it must be reviewed.
+
+# golang.org/x/net/html inside the Caddy binary: a denial of service when parsing
+# crafted HTML. Our Caddy only serves files and proxies requests; it never parses
+# HTML (no templates or markdown). No Caddy release with the fix yet (2.11.9 is
+# the latest on 07/12/2026). Remove this line when Dependabot brings a new Caddy.
+CVE-2026-78661 exp:2027-01-07

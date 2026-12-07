@@ -1,0 +1,4 @@
+# Generated from auth's API (npm run api:types): never edited by hand.
+src/api/
+package-lock.json
+dist/
