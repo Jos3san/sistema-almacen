@@ -47,7 +47,7 @@ Orden de arranque: `db` (*healthy*) → `migrate` y `auth-migrate` (terminan) �
 | Servicio | Imagen | Detalles |
 | --- | --- | --- |
 | `auth-migrate` | `auth:dev` | Igual que `migrate`, para `auth_db` como `auth_owner` |
-| `auth` | `auth:dev` | Se conecta como `auth_app`. Monta **la clave privada** (solo auth la tiene). `UVICORN_ROOT_PATH=/api/auth` |
+| `auth` | `auth:dev` | Se conecta como `auth_app`. Monta **la clave privada** (solo auth la tiene) y la pública, para comprobar los tokens de quien gestiona usuarios. `UVICORN_ROOT_PATH=/api/auth` |
 | `auth-bootstrap` | `auth:dev` | Perfil `setup`: no arranca con `up`. Crea el primer dueño (HU-05) |
 
 El gateway envía `/api/auth/*` a auth y `/api/core/*` a core. Cada servicio tiene su base y sus usuarios: `auth_app` no puede conectarse a `core_db`, ni `core_app` a `auth_db` (lo prueba un test).

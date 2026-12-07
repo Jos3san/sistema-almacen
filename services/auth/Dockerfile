@@ -1,5 +1,5 @@
 # Image of the auth service (T-12, same pattern as core, docs/06 D1.5).
-# Build from the REPO ROOT, like every service image:
+# Build from the REPO ROOT, because it also needs libs/security:
 #   docker build -f services/auth/Dockerfile -t auth:dev .
 
 # ---- Stage 1: builder — installs dependencies with uv ----
@@ -14,7 +14,9 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=0 \
     UV_PROJECT_ENVIRONMENT=/app/.venv
 
+# Same folder layout as the repo, so the path dependency ../../libs/security resolves.
 WORKDIR /src/services/auth
+COPY libs/security /src/libs/security
 
 # 1) Dependencies only: this layer is cached until uv.lock changes.
 COPY services/auth/pyproject.toml services/auth/uv.lock services/auth/.python-version ./

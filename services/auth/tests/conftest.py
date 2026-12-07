@@ -62,11 +62,18 @@ def database_urls(tmp_path_factory, private_key) -> Iterator[dict[str, str]]:
                 serialization.NoEncryption(),
             )
         )
+        public_path = key_path.with_name("jwt_public.pem")
+        public_path.write_bytes(
+            private_key.public_key().public_bytes(
+                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+            )
+        )
         os.environ.update(
             {
                 "MIGRATION_DATABASE_URL": urls["owner"],
                 "DATABASE_URL": urls["app"],
                 "JWT_PRIVATE_KEY_PATH": str(key_path),
+                "JWT_PUBLIC_KEY_PATH": str(public_path),
                 # TestClient calls /v1/... directly (no gateway), so the cookie path is /v1.
                 "REFRESH_COOKIE_PATH": "/v1",
             }

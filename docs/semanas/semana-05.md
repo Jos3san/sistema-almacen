@@ -25,13 +25,14 @@ Diseño: `docs/09-modelo-fisico.md` (sección "Stock"). Historias: `docs/07-back
 - [x] Lectura de Excel compartida en `core/excel.py`; corregido un error 500 de la importación del catálogo con números imposibles (`Infinity`)
 - [x] 11 tests nuevos; 77 en core
 - [ ] Entregar `Plantilla_Inventario_Inicial.xlsx` al dueño para el conteo de diciembre (N-07)
-- [ ] PR fusionado
+- [x] PR fusionado (#42, 03/12)
 
 ## Staging (T-14)
 - [ ] Bloqueado: el dueño debe aprobar servidor y dominio (N-03)
 
 ## Pendientes que vienen de la semana 3
-- [ ] HU-04 Gestionar usuarios y permisos (#23)
+- [x] HU-04 Gestionar usuarios y permisos (#23): API en auth con auditoría; 19 tests nuevos, 41 en auth (03/12)
+- [ ] PR de HU-04 fusionado
 - [ ] HU-06 Pantalla de login y T-13 Base del frontend (#25, #28)
 
 ## Riesgos abiertos

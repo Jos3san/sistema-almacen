@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     database_url: str
     # Private key that signs access tokens; only auth has it (ADR-0007).
     jwt_private_key_path: Path
+    # Public key that checks them, the same file every service uses.
+    jwt_public_key_path: Path
     jwt_issuer: str = "auth"
     jwt_audience: str = "almacen"
     access_token_minutes: int = 15

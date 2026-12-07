@@ -60,10 +60,13 @@ def refresh(session: Session, refresh_token: str, now: datetime) -> IssuedTokens
     of that user is revoked.
     """
     issued = None
+    token_hash = tokens.hash_refresh_token(refresh_token)
     with session.begin():
-        stored = sessions_repo.find_by_hash_for_update(
-            session, tokens.hash_refresh_token(refresh_token)
-        )
+        # The user is locked before the token, as in user management (HU-04): a session
+        # being renewed right now cannot escape when the owner closes all of them.
+        user_id = sessions_repo.user_id_of(session, token_hash)
+        user = users_repo.get_for_update(session, user_id) if user_id else None
+        stored = sessions_repo.find_by_hash_for_update(session, token_hash)
         if stored is not None and stored.revoked_at is not None:
             logger.warning(
                 "Refresh token reused: revoking all sessions",
@@ -71,7 +74,6 @@ def refresh(session: Session, refresh_token: str, now: datetime) -> IssuedTokens
             )
             sessions_repo.revoke_all_of_user(session, stored.user_id, now)
         elif stored is not None and stored.expires_at > now:
-            user = users_repo.get(session, stored.user_id)
             if user is not None and user.active:
                 issued = _issue_tokens(session, user, now)
                 stored.revoked_at = now

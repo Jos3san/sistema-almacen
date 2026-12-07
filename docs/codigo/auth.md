@@ -1,8 +1,8 @@
 # Guía del código: servicio `auth`
 
-Explicación en español del servicio de usuarios y sesiones (HU-01 a HU-03, HU-05, T-12; docs/06 D1.3, D2). Se actualiza **en el mismo Pull Request** que cambia `services/auth`.
+Explicación en español del servicio de usuarios y sesiones (HU-01 a HU-05, T-12; docs/06 D1.3, D2). Se actualiza **en el mismo Pull Request** que cambia `services/auth`.
 
-Última actualización: 22/11/2026 · Semana 3.
+Última actualización: 03/12/2026 · Semana 5 (gestión de usuarios, HU-04).
 
 ## Qué es `auth`
 El segundo microservicio. Guarda usuarios, perfiles y permisos en **su propia base** (`auth_db`), comprueba contraseñas y **firma** los tokens de acceso con su clave privada. Los demás servicios validan esos tokens con la clave pública **sin llamarlo** (ADR-0007): si auth se cae, nadie puede iniciar sesión, pero los tokens vigentes siguen funcionando hasta 15 minutos.
@@ -19,10 +19,16 @@ services/auth/
 │   ├── db.py              conexión, Base (fechas siempre timestamptz) y sesión por petición
 │   ├── logging_config.py  logs JSON (copia del de core; ver "Pendientes")
 │   ├── bootstrap.py       comando para crear el primer dueño (HU-05)
+│   ├── security.py        exige token y permiso en los endpoints (usa libs/security, como core)
+│   ├── errors.py          errores del dominio (403, 404, 409, 422)
+│   ├── audit.py           auditoría de usuarios: solo inserciones
 │   ├── users/
 │   │   ├── models.py      tablas: users, permissions, profiles y sus relaciones
 │   │   ├── repository.py  consultas: buscar con bloqueo, permisos del usuario, ¿hay dueño?
-│   │   └── passwords.py   hash argon2
+│   │   ├── passwords.py   hash argon2
+│   │   ├── schemas.py     cuerpos de petición y respuesta
+│   │   ├── service.py     REGLAS: crear, cambiar, desactivar, desbloquear, nueva contraseña
+│   │   └── api.py         endpoints HTTP, todos con user.manage
 │   └── sessions/
 │       ├── models.py      tabla refresh_tokens (solo el hash)
 │       ├── repository.py  consultas de refresh tokens
@@ -30,7 +36,7 @@ services/auth/
 │       ├── service.py     REGLAS: login, bloqueo, rotación, robo de token, logout
 │       ├── schemas.py     cuerpos de petición y respuesta
 │       └── api.py         endpoints HTTP y la cookie
-└── tests/                 22 tests contra PostgreSQL real
+└── tests/                 41 tests contra PostgreSQL real
 ```
 
 ## Base de datos (`migrations/versions/20261122_…_users_profiles_and_sessions.py`)
@@ -42,6 +48,8 @@ services/auth/
 | `user_profiles` | Perfiles de cada usuario (puede tener varios) |
 | `user_permissions` | Permisos sueltos extra de un usuario |
 | `refresh_tokens` | Un registro por refresh token: **solo su hash SHA-256**, vencimiento, revocado y por cuál se reemplazó |
+
+| `audit_log` | Quién cambió a qué usuario, cuándo, y los datos antes y después (nunca contraseñas). `auth_app` no puede modificarla ni borrarla |
 
 La migración crea las tablas **y carga** el catálogo de permisos y los perfiles: una base nueva queda lista para usar.
 
@@ -61,12 +69,27 @@ La migración crea las tablas **y carga** el catálogo de permisos y los perfile
 
 `service.py` no conoce HTTP: lanza `InvalidCredentialsError` o `InvalidRefreshTokenError` y `api.py` los convierte en 401 (docs/06 D1.11).
 
+## Gestión de usuarios (`users/service.py`, HU-04)
+| Regla | Cómo |
+| --- | --- |
+| Solo administradores | Todos los endpoints exigen `user.manage`. Para **cambiar** algo, además se revisa en la base que la persona **todavía** lo tenga: su token sigue vigente hasta 15 minutos, y un administrador despedido podría usarlo para crearse otra cuenta |
+| Perfiles y permisos sueltos | Al enviar `profiles` o `permissions` se reemplaza la lista completa; lo que no se envía no cambia |
+| Desactivar | Cierra todas sus sesiones. Los usuarios no se borran: el historial los necesita |
+| Último administrador | Siempre queda al menos un usuario activo con `user.manage` (422 si no) |
+| Dos administradores a la vez | Los cambios de usuarios se hacen **de uno en uno** (`lock_administration`): no pueden quitarse el acceso mutuamente |
+| Contraseña olvidada | El dueño pone una nueva (mínimo 12 caracteres). Cierra las sesiones y desbloquea al usuario |
+| Orden de bloqueo | Siempre primero el usuario y después sus refresh tokens. Por eso `refresh` también bloquea al usuario: una sesión que se está renovando en ese instante no se escapa del cierre |
+
 ## Endpoints
 | Método y ruta (desde el gateway) | Respuesta | Permiso |
 | --- | --- | --- |
 | `POST /api/auth/v1/login` `{email, password}` | `200 {access_token, token_type, expires_in}` + cookie; `401`; `422` si los datos son absurdos (contraseña > 128 caracteres) | Ninguno |
 | `POST /api/auth/v1/refresh` (cookie) | `200` con token nuevo + cookie rotada; `401` y borra la cookie | Cookie válida |
 | `POST /api/auth/v1/logout` (cookie) | `204` y borra la cookie | Ninguno |
+| `GET`, `POST /api/auth/v1/users` | Lista / usuario creado | `user.manage` |
+| `PATCH /api/auth/v1/users/{id}` `{email, name, active, profiles, permissions}` | Usuario cambiado | `user.manage` |
+| `PUT /api/auth/v1/users/{id}/password` · `POST .../unlock` | `204` | `user.manage` |
+| `GET /api/auth/v1/profiles` · `/permissions` | Lo que se puede asignar | `user.manage` |
 | `GET /api/auth/health`, `/health/ready` | Estado del servicio y de `auth_db` | Ninguno |
 | `GET /api/auth/docs` | Documentación interactiva | Ninguno |
 
@@ -76,17 +99,20 @@ docker compose -f infra/compose.yaml --profile setup run --rm auth-bootstrap
 ```
 Lee `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` y `BOOTSTRAP_ADMIN_PASSWORD` (mínimo 12 caracteres) de `infra/.env`. Si ya existe un dueño activo, no hace nada. El servicio `auth-bootstrap` tiene `profiles: ["setup"]`: `up` no lo arranca, solo corre cuando se pide.
 
-## Tests (22, contra PostgreSQL real)
+## Tests (41, contra PostgreSQL real)
 | Archivo | Prueba |
 | --- | --- |
 | `conftest.py` | Levanta PostgreSQL con **los scripts de `infra/postgres/init`**, migra como `auth_owner`, prueba la API como `auth_app`, genera una clave de prueba y vacía las tablas entre tests |
 | `test_login.py` | Token con los permisos del perfil; cookie segura; email sin importar mayúsculas; misma respuesta para contraseña incorrecta y email inexistente; inactivo; bloqueo a los 5 intentos; un login correcto reinicia el contador; contraseña gigante → 422 |
 | `test_refresh_and_logout.py` | Rotación; **robo de token** (reuso revoca todo); sin cookie; token inventado; vencido; permisos nuevos en el refresh; logout; logout sin sesión |
+| `test_users.py` | 401/403 en cada endpoint; alta y cambios con auditoría; desactivar cierra sesiones; último administrador; administrador despedido con token vigente; dos administradores a la vez; contraseña nueva; desbloqueo |
 | `test_bootstrap_and_health.py` | Crea el dueño y puede entrar; no crea un segundo dueño; rechaza contraseñas cortas; health; `auth_app` no puede crear tablas; **`auth_app` no puede conectarse a `core_db`** |
 
 ## Comandos (desde `services/auth`)
 Los mismos que core: `uv sync`, `uv run pytest` (con Docker Desktop encendido), `uv run ruff format .`, `uv run ruff check .`, `uv run alembic revision -m "..."`.
 
 ## Pendientes
-- HU-04 (gestionar usuarios y permisos desde la API, con auditoría) y HU-06 (pantalla de login).
+- HU-06 (pantalla de login).
+- Cada usuario debería poder **cambiar su propia contraseña**: hoy la pone el dueño y la conoce, así que podría entrar como esa persona. Propuesto junto con HU-06.
+- `GET /users?perm=dispatch.deliver` para elegir repartidor (docs/06 D1.3): llega con los despachos (semana 7).
 - `logging_config.py` y el middleware de logs están copiados de core. Si un tercer servicio los necesita, pasan a una librería compartida (DRY, docs/06 D1.11); con dos copias, todavía es más simple así.
