@@ -2,7 +2,7 @@
 
 Explicación en español de cómo se levanta el sistema con Docker Compose, del gateway Caddy y de la integración continua. Se actualiza **en el mismo Pull Request** que cambia `infra/` o `.github/`.
 
-Última actualización: 22/11/2026 · Semanas 2 y 3 (T-06 a T-12, T-20).
+Última actualización: 07/12/2026 · Semana 5 (el gateway sirve el frontend, T-13).
 
 ## Estructura
 ```
@@ -12,6 +12,8 @@ infra/
 ├── .env              tus valores reales (NO se sube: lo bloquea .gitignore)
 ├── caddy/
 │   └── Caddyfile     configuración del gateway
+├── trivy/
+│   └── gateway.trivyignore  vulnerabilidades aceptadas de la imagen del gateway, con motivo y vencimiento
 ├── scripts/
 │   └── generate_jwt_keys.py  genera el par de claves JWT (una vez por entorno)
 ├── secrets/          claves JWT generadas (NO se suben: lo bloquea .gitignore)
@@ -38,7 +40,7 @@ Solo el gateway publica un puerto. core y db viven en la red interna de Docker y
 | `db` | `postgres:18.6-trixie` | Ninguno | Datos en el volumen `pgdata` montado en `/var/lib/postgresql` (desde PostgreSQL 18 es esa carpeta, ya no `.../data`). Monta `postgres/init` en `/docker-entrypoint-initdb.d`. *Healthcheck* con `pg_isready` |
 | `migrate` | `core:dev` | Ninguno | **Contenedor de un solo uso**: corre `alembic upgrade head` como `core_owner` y termina. En `ps -a` aparece `Exited (0)`, que significa que terminó bien. Arranca cuando `db` está *healthy* |
 | `core` | `core:dev` (se construye desde `services/core/Dockerfile`) | Ninguno | Arranca cuando `db` está *healthy* y `migrate` terminó bien (`service_completed_successfully`): si una migración falla, core no arranca. Se conecta como `core_app`. *Healthcheck* contra `/health/ready`. Variables: `DATABASE_URL`, `UVICORN_ROOT_PATH`, `FORWARDED_ALLOW_IPS` (ver docs/codigo/core.md) |
-| `gateway` | `caddy:2.11.9-alpine` | `127.0.0.1:80` → `8080` | Arranca cuando `core` está *healthy*. Usuario sin privilegios (65534), disco de solo lectura y carpetas temporales (`tmpfs`) para `/data` y `/config`. El Caddyfile se monta como solo lectura |
+| `gateway` | `gateway:dev` (Caddy + el frontend compilado, `frontend/Dockerfile`) | `127.0.0.1:80` → `8080` | Sirve la página en `/` y la API en `/api/...` (ver [frontend.md](frontend.md)). Arranca cuando `core` y `auth` están *healthy*. Usuario sin privilegios (65534), disco de solo lectura y carpetas temporales (`tmpfs`) para `/data` y `/config`. El Caddyfile se monta como solo lectura |
 
 `127.0.0.1` delante del puerto significa que solo se puede entrar desde tu propia PC, no desde otra máquina de tu red.
 
@@ -113,6 +115,18 @@ GitHub Actions corre esto en una máquina limpia en cada PR y en cada push a `ma
 | `timeout-minutes: 15` | Una corrida colgada se corta sola |
 
 El ruleset `proteger-main` exige los dos jobs en verde y solo permite fusionar con rebase, sin excepciones. Se comprobó con un PR roto a propósito (#7): quedó `BLOCKED` y `main` no cambió. Los nombres de los jobs están registrados en el ruleset: si se renombran en `ci.yml`, hay que actualizarlos allí o ningún PR podrá fusionarse.
+
+### Jobs del frontend (T-13, 07/12)
+| Job | Pasos |
+| --- | --- |
+| `frontend / lint, tests and build` | Node 24.22.1, `npm ci`, Prettier, oxlint, **tipos de la API al día** (`npm run api:types` + `git diff --exit-code`), Vitest, build (revisa los tipos) y `npm audit` |
+| `gateway / Docker image` | Construye `frontend/Dockerfile` y lo revisa con Trivy, usando `infra/trivy/gateway.trivyignore` |
+
+El job de auth también revisa que `frontend/src/api/auth.openapi.json` coincida con la API: así un cambio en auth llega a los tipos del frontend.
+
+**Hay que agregarlos al ruleset** `proteger-main` (GitHub → Settings → Rules) para que sean obligatorios: un job nuevo corre, pero no bloquea la fusión hasta que se registra allí.
+
+**Vulnerabilidades aceptadas** (`infra/trivy/gateway.trivyignore`): una línea por CVE, con el motivo y una fecha `exp:`. Al vencer, Trivy la vuelve a reportar y la CI falla: obliga a revisarla en vez de olvidarla. Hoy hay una (07/12): un fallo de `golang.org/x/net/html` dentro de Caddy, sin versión corregida todavía; nuestro Caddy no procesa HTML. Los paquetes de Alpine sí se parchean con `apk upgrade` en el Dockerfile, como `apt-get upgrade` en los de Python.
 
 ### Seguridad automatizada (T-20, docs/06 D1.10)
 | Control | Dónde | Qué hace |

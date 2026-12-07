@@ -33,7 +33,9 @@ Diseño: `docs/09-modelo-fisico.md` (sección "Stock"). Historias: `docs/07-back
 ## Pendientes que vienen de la semana 3
 - [x] HU-04 Gestionar usuarios y permisos (#23): API en auth con auditoría; 19 tests nuevos, 41 en auth (03/12)
 - [ ] PR de HU-04 fusionado
-- [ ] HU-06 Pantalla de login y T-13 Base del frontend (#25, #28)
+- [x] HU-06 Pantalla de login y T-13 Base del frontend (#25, #28): React + TypeScript + Tailwind, sesión con renovación automática, tipos generados desde la API (DT-7), CSP; probado en el navegador a 360 px (07/12)
+- [ ] PR del frontend fusionado
+- [ ] Agregar `frontend / lint, tests and build` y `gateway / Docker image` al ruleset `proteger-main`
 
 ## Riesgos abiertos
 - Regla 14 ("un despacho tardío se registra igual") choca con físico ≥ 0: se resuelve en la semana 7 con despachos.

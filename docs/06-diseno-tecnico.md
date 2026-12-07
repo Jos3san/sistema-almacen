@@ -246,7 +246,7 @@ Los clientes y usuarios tienen datos personales (DNI/RUC, dirección, teléfono,
 | `Permissions-Policy` | Desactiva cámara, micrófono y ubicación, que el sistema no usa |
 | Quitar `Server` | No anunciar qué software y versión corren |
 | `Strict-Transport-Security` (HSTS) | Obliga a usar HTTPS. Se activa con HTTPS real (T-14), no en local |
-| `Content-Security-Policy` (CSP) | Limita de dónde se cargan scripts (freno al XSS). Se define con el frontend (T-13); `/docs` necesita una excepción porque carga Swagger UI desde un CDN |
+| `Content-Security-Policy` (CSP) | Limita de dónde se cargan scripts (freno al XSS). Definida el 07/12 (T-13): todo solo desde el mismo sitio (`'self'`). Se aplica solo a la página: `/docs` carga Swagger UI desde un CDN |
 
 ### DevSecOps: la seguridad automatizada en el pipeline
 | Práctica | Qué revisa | Cuándo |

@@ -15,7 +15,7 @@ Origen: auditoría del 25/11/2026.
 | DT-4 | Un solo PostgreSQL por sesión de tests | Cada archivo de tests de core levanta su contenedor; con más módulos la CI se alarga | La CI pasa de **~5 minutos** | Pendiente |
 | DT-5 | Imágenes publicadas en GHCR con versión (`core:0.4.0`) | Desplegar exactamente lo probado y volver a la versión anterior en segundos | **Primer despliegue a staging** (T-14, semana 5) | Pendiente |
 | DT-6 | Límite de intentos de login por IP en el gateway | Hoy se bloquea por usuario; un atacante puede probar una contraseña en muchos usuarios | **Antes de exponer** el sistema a internet (staging) | Pendiente |
-| DT-7 | Cliente TypeScript generado desde OpenAPI | Si cambia un campo de la API, el frontend no compila en vez de fallar en el celular | **Primera pantalla** del frontend (T-13) | Pendiente |
+| DT-7 | Cliente TypeScript generado desde OpenAPI | Si cambia un campo de la API, el frontend no compila en vez de fallar en el celular | **Primera pantalla** del frontend (T-13) | **Hecha el 07/12** con auth (`openapi-fetch` + tipos generados); core se suma con su primera pantalla |
 | DT-8 | Versiones escritas dentro de comandos de la CI (`aquasec/trivy:0.76.2`, `pip-audit@2.10.1`) | Dependabot no las ve | **Cada retrospectiva**: revisarlas a mano | Recurrente |
 
 ## Riesgos que no son técnicos (auditoría del 25/11)

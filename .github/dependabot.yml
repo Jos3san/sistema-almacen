@@ -45,9 +45,23 @@ updates:
     commit-message:
       prefix: "build(deps)"
 
-  # Base images in the Dockerfiles (Python, uv).
+  # The frontend's npm packages (T-13), in one weekly PR like the Python ones.
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Lima
+    groups:
+      npm-packages:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "build(deps)"
+
+  # Base images in the Dockerfiles (Python, uv, Node, Caddy).
   - package-ecosystem: docker
-    directories: [/services/core, /services/auth]
+    directories: [/services/core, /services/auth, /frontend]
     schedule:
       interval: weekly
       day: monday
@@ -57,10 +71,13 @@ updates:
       # decision (ADR-0006), not an automatic update: only patches (3.13.x).
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Node: stay on the 24 LTS line; a new major is planned by hand.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "build(deps)"
 
-  # Images in compose.yaml (PostgreSQL, Caddy).
+  # Images in compose.yaml (PostgreSQL; Caddy now lives in frontend/Dockerfile).
   - package-ecosystem: docker-compose
     directory: /infra
     schedule:

@@ -129,6 +129,12 @@ jobs:
       - name: Run tests (pytest)
         run: uv run pytest -v
 
+      # The frontend's TypeScript types come from this file (DT-7): it must match the API.
+      - name: OpenAPI for the frontend is up to date
+        run: |
+          uv run python -m auth.openapi > ../../frontend/src/api/auth.openapi.json
+          git diff --exit-code ../../frontend/src/api/auth.openapi.json
+
       - name: Audit dependencies (pip-audit)
         run: |
           uv export --frozen --format requirements-txt --no-emit-project --no-emit-local -o "$RUNNER_TEMP/requirements.txt"
@@ -152,3 +158,69 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
           aquasec/trivy:0.76.2 image --quiet --severity HIGH,CRITICAL
           --ignore-unfixed --exit-code 1 auth:ci
+
+  # ---------------- frontend and gateway (T-13) ----------------
+
+  frontend:
+    name: frontend / lint, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.22.1"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies (exactly as in package-lock.json)
+        run: npm ci --no-audit --no-fund
+
+      - name: Check formatting (Prettier)
+        run: npm run format:check
+
+      - name: Lint (oxlint)
+        run: npm run lint
+
+      # If auth's API changed, the regenerated types differ and the PR must include them.
+      - name: API types are up to date
+        run: |
+          npm run api:types
+          git diff --exit-code src/api
+
+      - name: Run tests (Vitest)
+        run: npm test
+
+      - name: Type check and build
+        run: npm run build
+
+      - name: Audit dependencies (npm audit)
+        run: npm audit --audit-level=high
+
+  gateway-image:
+    name: gateway / Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: docker build -f frontend/Dockerfile -t gateway:ci .
+
+      - name: Scan the image (Trivy)
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+          -v "$PWD/infra/trivy/gateway.trivyignore:/gateway.trivyignore:ro"
+          aquasec/trivy:0.76.2 image --quiet --severity HIGH,CRITICAL
+          --ignore-unfixed --ignorefile /gateway.trivyignore --exit-code 1 gateway:ci

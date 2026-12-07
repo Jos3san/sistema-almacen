@@ -134,7 +134,7 @@ _Movida desde la semana 2 el 07/11: necesita la CI (T-08) funcionando; se recort
 - Claves JWT generadas por un script, montadas como archivos y excluidas de git.
 
 ### T-13 Base del frontend · M
-- `frontend/` creado con Vite + React + TypeScript + Tailwind; ESLint y Prettier.
+- `frontend/` creado con Vite + React + TypeScript + Tailwind; ESLint y Prettier. _(07/12: la plantilla oficial de Vite trae **oxlint** en vez de ESLint, con las mismas reglas y mucho más rápido; se usa oxlint.)_
 - La CI también corre lint y build del frontend.
 - Caddy sirve el build del frontend en `/`, en el mismo dominio que la API (docs/06 D1.2).
 - En desarrollo, el servidor de Vite reenvía `/api` al gateway, así no hace falta CORS.

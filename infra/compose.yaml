@@ -156,7 +156,11 @@ services:
   # ---------------- gateway ----------------
 
   gateway:
-    image: caddy:2.11.9-alpine
+    # Caddy plus the built frontend (frontend/Dockerfile).
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+    image: gateway:dev
     restart: unless-stopped
     # Hardening: unprivileged user, read-only filesystem, writable temp folders only.
     user: "65534:65534"
