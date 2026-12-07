@@ -31,6 +31,28 @@ wheels = [
 ]
 
 [[package]]
+name = "almacen-security"
+version = "0.1.0"
+source = { directory = "../../libs/security" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "pyjwt", extra = ["crypto"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.165.0" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "httpx2", specifier = ">=0.1.0" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "ruff", specifier = ">=0.17.5" },
+]
+
+[[package]]
 name = "annotated-doc"
 version = "0.0.7"
 source = { registry = "https://pypi.org/simple" }
@@ -122,6 +144,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
+    { name = "almacen-security" },
     { name = "argon2-cffi" },
     { name = "fastapi" },
     { name = "psycopg", extra = ["binary"] },
@@ -142,6 +165,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
+    { name = "almacen-security", directory = "../../libs/security" },
     { name = "argon2-cffi", specifier = ">=25.1.0" },
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },

@@ -114,8 +114,10 @@ services:
       FORWARDED_ALLOW_IPS: "*"
       # Only auth has the private key that signs access tokens (ADR-0007).
       JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
     volumes:
       - ./secrets/jwt_private.pem:/run/secrets/jwt_private.pem:ro
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
     depends_on:
       db:
         condition: service_healthy
@@ -143,6 +145,7 @@ services:
       DATABASE_URL: postgresql+psycopg://auth_app:${AUTH_APP_PASSWORD}@db:5432/auth_db
       # Required by the settings but never read by this command.
       JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}

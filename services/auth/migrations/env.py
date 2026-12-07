@@ -9,7 +9,8 @@ import os
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-import auth.sessions.models  # noqa: F401  (registers the tables in Base.metadata)
+import auth.audit  # noqa: F401  (registers the tables in Base.metadata)
+import auth.sessions.models  # noqa: F401
 import auth.users.models  # noqa: F401
 from auth.db import Base
 from auth.logging_config import configure_logging

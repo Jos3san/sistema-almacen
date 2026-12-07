@@ -7,12 +7,15 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth.db import get_engine
+from auth.errors import DomainError
 from auth.logging_config import configure_logging, request_id_var
 from auth.sessions.api import router as sessions_router
+from auth.users.api import router as users_router
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -20,6 +23,13 @@ access_logger = logging.getLogger("auth.access")
 
 app = FastAPI(title="auth")
 app.include_router(sessions_router)
+app.include_router(users_router)
+
+
+@app.exception_handler(DomainError)
+def handle_domain_error(_: Request, error: DomainError) -> JSONResponse:
+    """Turn an expected business error into its HTTP answer (same shape as HTTPException)."""
+    return JSONResponse({"detail": str(error)}, status_code=error.status_code)
 
 
 @app.middleware("http")

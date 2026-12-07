@@ -15,6 +15,11 @@ def add(session: Session, token: RefreshToken) -> None:
     session.flush()
 
 
+def user_id_of(session: Session, token_hash: str) -> uuid.UUID | None:
+    """Whose refresh token it is, without locking it."""
+    return session.scalar(select(RefreshToken.user_id).where(RefreshToken.token_hash == token_hash))
+
+
 def find_by_hash_for_update(session: Session, token_hash: str) -> RefreshToken | None:
     """Find a refresh token by its hash and lock it, so it cannot be used twice at once."""
     return session.scalar(
