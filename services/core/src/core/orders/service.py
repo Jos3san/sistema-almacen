@@ -16,10 +16,12 @@ from sqlalchemy.orm import Session
 
 from core.audit import service as audit
 from core.catalog import public as catalog
+from core.config import BusinessSettings
 from core.db import retry_once_on_deadlock
 from core.errors import BusinessRuleError, ConflictError, NotFoundError
 from core.numbering import next_number
 from core.orders import repository as repo
+from core.orders import sale_note as sale_note_pdf
 from core.orders.models import Order, OrderLine, Payment
 from core.orders.reservations import fill_shortages
 from core.orders.schemas import (
@@ -515,6 +517,13 @@ def get_order(session: Session, order_id: int) -> OrderOut:
     if order is None:
         raise NotFoundError("The order does not exist")
     return order_view(session, order)
+
+
+def sale_note(session: Session, order_id: int, business: BusinessSettings) -> tuple[int, bytes]:
+    """The order's number and its sale note in PDF, with the current quantities (UC-19)."""
+    order = get_order(session, order_id)
+    customer = catalog.get_customer(session, order.customer_id)
+    return order.number, sale_note_pdf.render(order, customer, business)
 
 
 def list_orders(

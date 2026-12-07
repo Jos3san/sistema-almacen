@@ -7,6 +7,7 @@ from almacen_security import TokenClaims
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
+from core.config import BusinessSettings, get_business_settings
 from core.db import get_session
 from core.orders import repository as repo
 from core.orders import service
@@ -105,6 +106,34 @@ def list_orders(
 def get_order(order_id: int, _: Reader, session: DbSession) -> OrderOut:
     """An order with its lines: reserved, to get and closed of each one."""
     return service.get_order(session, order_id)
+
+
+@router.get(
+    "/orders/{order_id}/sale-note.pdf",
+    response_class=Response,
+    responses={
+        200: {"content": {"application/pdf": {}}, "description": "The sale note (A4)"},
+        404: {"description": "Not found"},
+        **_ERRORS,
+    },
+)
+def get_sale_note(
+    order_id: int,
+    _: Reader,
+    session: DbSession,
+    business: Annotated[BusinessSettings, Depends(get_business_settings)],
+) -> Response:
+    """The order's sale note in PDF, with the current quantities, to print or share (UC-19)."""
+    number, pdf = service.sale_note(session, order_id, business)
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="nota-de-venta-{number:06d}.pdf"',
+            # It holds the customer's personal data: no cache in browsers or proxies.
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post("/orders/{order_id}/lines", responses=_CHANGE_ERRORS)

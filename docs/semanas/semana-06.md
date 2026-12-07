@@ -10,7 +10,7 @@ Diseño: `docs/09-modelo-fisico.md` (sección "Pedidos y pagos"). Historias: `do
 - [x] Tablas, reserva sin romper el orden de bloqueo, operaciones, API y permisos (07/12)
 - [x] Decisiones aprobadas el 07/12: la nota de venta lleva el número del pedido; se cobra según lo que el cliente se lleva (**caja abierta**: lo que no completa la presentación se expresa de la presentación más grande a la más chica, cada una con su precio; 12 lápices se cobran como 1 docena); los pagos solo se agregan y un error se corrige con un pago negativo
 - [ ] Pregunta al dueño: H-9 (misma presentación que baja de escala al cerrar faltantes; propuesta: recalcular)
-- [ ] Pregunta al dueño: qué más lleva la nota de venta (dirección, teléfono, cuenta de Yape) y su logo
+- [ ] Pregunta al dueño: qué más lleva la nota de venta (dirección, teléfono, cuenta de Yape) y su logo; confirmar el pie "Este documento no es un comprobante de pago"
 
 ## Riesgo de calendario (07/12)
 Hasta hoy solo existe la pantalla de login: catálogo, stock y pedidos tienen API pero no pantallas, y docs/04 dice que el frontend "se construye junto con cada capa". Decisión de Jossan (07/12): **pantallas críticas primero**.
@@ -32,7 +32,8 @@ Si no alcanza, se recorta en el orden de docs/04 (transferencias, luego pagos de
 - [ ] PR fusionado
 
 ## Pedidos, parte 2
-- [ ] Nota de venta en PDF A4 (HU-25), con los datos del negocio desde la configuración
+- [x] Nota de venta en PDF A4 (HU-25), con los datos del negocio desde `infra/.env` (`BUSINESS_*`; en el repo solo valores ficticios); 3 tests nuevos, 100 en core (07/12)
+- [ ] Cuando el dueño los entregue: poner sus datos reales y su logo en `infra/.env` (nunca en el repo)
 - [ ] Pantallas del celular: consultar stock, crear pedido, lista y detalle
 - [ ] PR fusionado
 

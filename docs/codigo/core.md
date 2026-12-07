@@ -2,7 +2,7 @@
 
 Explicación en español de cada archivo y función de `services/core`. Se actualiza **en el mismo Pull Request** que cambia el código (convención en CLAUDE.md). En el código, los comentarios y *docstrings* van en inglés.
 
-Última actualización: 07/12/2026 · Semana 6 (pedidos, parte 1: reservas, faltantes, caja abierta y pagos).
+Última actualización: 07/12/2026 · Semana 6 (pedidos: reservas, faltantes, caja abierta, pagos y nota de venta).
 
 ## Qué es `core`
 El servicio principal del sistema: catálogo, stock, pedidos y despachos (docs/06 D1.2, ADR-0003). Hoy tiene el catálogo (semana 4) y el stock (semana 5); pedidos y despachos llegan en las semanas 6 y 7.
@@ -43,7 +43,7 @@ services/core/
     ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (37: clientes, proveedores e importación)
     ├── test_stock.py         pruebas del stock (12), incluida la de concurrencia
     ├── test_initial_inventory.py  pruebas del inventario inicial (10) con la plantilla real
-    ├── test_orders.py        pruebas de pedidos (20), incluida la de concurrencia
+    ├── test_orders.py        pruebas de pedidos (23), incluidas la de concurrencia y la nota de venta
     ├── test_me.py            pruebas de GET /v1/me con tokens reales (T-11)
     └── test_migrations.py    pruebas de los usuarios de la base y de las migraciones
 ```
@@ -210,6 +210,7 @@ Diseño y decisiones del 07/12 en **docs/09-modelo-fisico.md** (sección "Pedido
 | `repository.py` | Consultas | Bloquear el pedido y sus líneas; bloquear las líneas que esperan un producto (de la más antigua a la más nueva) o que tienen reserva; sumas de pagos; reporte de por conseguir |
 | `service.py` | Reglas | `create_order`, `add_line`, `change_line`, `close_shortages` (con la caja abierta), `cancel_order`, `add_payment`, `payment_summary` y las lecturas |
 | `reservations.py` | Enganche con el stock | `fill_shortages` y `release_newest`: lo que hace pedidos cuando el stock cambia |
+| `sale_note.py` | PDF | `render()` arma la nota de venta A4 |
 | `schemas.py` | Entrada y salida | Una presentación no se repite en un pedido; el pago negativo exige nota |
 | `api.py` | HTTP | Endpoints y permisos (ver "Rutas disponibles") |
 
@@ -237,9 +238,23 @@ Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usa
 
 **Pagos:** solo se agregan (`core_app` no puede editarlos ni borrarlos). Un error o una devolución es un **pago negativo** con nota, y exige el permiso `payment.correct` (solo el dueño, migración de auth del 07/12). El estado de pago se calcula: `PENDING`, `PARTIAL` (adelanto) o `PAID`, con lo que falta pagar (`balance_due`) y el saldo a favor (`balance_in_favor`).
 
+**Nota de venta** (`sale_note.py`, HU-25, UC-19): `GET /v1/orders/{id}/sale-note.pdf` devuelve un PDF A4 hecho con **fpdf2** (Python puro: la imagen no necesita paquetes del sistema operativo, decisión 6). `render()` es una función pura: recibe el pedido, el cliente y los datos del negocio y devuelve los bytes del PDF, así se prueba sin base de datos.
+
+| Detalle | Por qué |
+| --- | --- |
+| Lleva el número del pedido (`000123`) | Decisión 1: la nota es el pedido impreso |
+| Muestra las cantidades **vigentes**; una línea cerrada del todo no aparece | Regla 19: lo cerrado o rechazado ya no se cobra. Tras una caja abierta, la nota muestra las docenas, no el cajón |
+| Datos del negocio desde `BusinessSettings` (`BUSINESS_NAME`, `BUSINESS_RUC`, `BUSINESS_ADDRESS`, `BUSINESS_PHONE`, `BUSINESS_LOGO_PATH`) | El repo es público: los datos **reales** van solo en `infra/.env`. Nombre y RUC son obligatorios: si faltan, la nota falla con un error claro, nunca sale un "ejemplo" a un cliente. Es una clase aparte de `Settings` para que solo la nota dependa de ella |
+| Fecha en hora de Lima con un desfase fijo (UTC−5) | Lima no tiene horario de verano; así no depende de los archivos de zonas horarias de la imagen |
+| Letra Helvetica del propio PDF (Latin-1) | Las letras del español funcionan; un emoji en un nombre se cambia por `?` en vez de romper el PDF (hay un test) |
+| `Cache-Control: no-store` | Tiene datos personales del cliente: ni el navegador ni un proxy la guardan |
+| Pie "Este documento no es un comprobante de pago" | La boleta o factura se emite en el otro sistema del negocio |
+
+Para revisar cómo queda sin levantar nada, los tests leen el texto del PDF con **pypdf** (solo en desarrollo).
+
 **Migración** `20261207_9a1b2c3d4e5f_orders.py`: crea `document_counters` (con la fila `ORDER`), `orders`, `order_lines` y `payments`, con sus `CHECK` (la invariante `reservado + despachado + anulado ≤ pedido`), un índice parcial para encontrar rápido las líneas que esperan y el `REVOKE` sobre `payments`.
 
-**Tests** (`tests/test_orders.py`, 20):
+**Tests** (`tests/test_orders.py`, 23):
 
 | Test | Qué comprueba |
 | --- | --- |
@@ -263,6 +278,9 @@ Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usa
 | `test_shortages_list_what_orders_wait_for` | El reporte suma lo que esperan los pedidos |
 | `test_concurrent_orders_never_reserve_twice` | 10 pedidos a la vez con 5 disponibles: 5 reservadas y números 1 a 10 sin saltos |
 | `test_split_in_presentations_uses_the_largest_first` | 30 = 2 docenas + 6 unidades; sin precio por unidad, sobran 6 |
+| `test_sale_note_shows_the_current_quantities` | PDF con el número, el negocio, el cliente y las docenas de la caja abierta (sin el cajón); `no-store` |
+| `test_sale_note_needs_order_read` | 401, 403 y 404 |
+| `test_sale_note_survives_characters_the_font_cannot_print` | Un emoji se vuelve `?`; observaciones y "por conseguir" al final |
 
 Varios tests comprueban además que **lo reservado en el saldo = la suma de lo reservado por las líneas** (`assert_reservations_match`): la reserva vive en dos lugares y nunca deben diferir.
 
@@ -278,6 +296,7 @@ Las reglas de 401/403 se prueban en `libs/security` (ver docs/codigo/security.md
 ## `src/core/config.py` y `src/core/db.py`
 | Elemento | Qué es | Para qué |
 | --- | --- | --- |
+| `BusinessSettings` | Clase aparte con prefijo `BUSINESS_` (nombre, RUC, dirección, teléfono, logo) | Los datos del negocio para la nota de venta; los reales solo en `infra/.env` |
 | `Settings` | Clase de `pydantic-settings` (`DATABASE_URL`, `JWT_PUBLIC_KEY_PATH`; `JWT_ISSUER` y `JWT_AUDIENCE` tienen valor por defecto) | Cada campo se lee de la variable de entorno con el mismo nombre en mayúsculas: `database_url` ← `DATABASE_URL`. Si falta, falla con un error que la nombra. Así no hay contraseñas en el código (docs/06 D1.6) |
 | `get_settings()` | Función con `@lru_cache` | Lee la configuración una sola vez y la reutiliza |
 | `get_engine()` | Función con `@lru_cache` | Crea **una vez** el *pool* de conexiones de SQLAlchemy. Abrir una conexión cuesta, el pool las reutiliza |
@@ -421,6 +440,7 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `POST /v1/orders/{id}/cancel` | El pedido anulado | `order.cancel` | Semana 6 |
 | `GET`, `POST /v1/orders/{id}/payments` | Pagos (el negativo exige `payment.correct`) | `payment.register` | Semana 6 |
 | `GET /v1/shortages?location_id=` | Productos por conseguir | `report.view` | Semana 6 |
+| `GET /v1/orders/{id}/sale-note.pdf` | Nota de venta en PDF A4 | `order.read` | Semana 6 |
 
 ## Cómo se levanta
 core corre dentro del entorno de Docker Compose, detrás del gateway Caddy: se usa en `http://localhost/api/core/...` (por ejemplo `http://localhost/api/core/docs`). Comandos y explicación en [infra.md](infra.md).
