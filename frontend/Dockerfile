@@ -3,7 +3,7 @@
 #   docker build -f frontend/Dockerfile -t gateway:dev .
 
 # ---- Stage 1: build — Node turns the React code into static files ----
-FROM node:24.22.1-alpine AS build
+FROM node:24.23.0-alpine AS build
 WORKDIR /app
 
 # 1) Dependencies only: cached until package-lock.json changes. npm ci installs
