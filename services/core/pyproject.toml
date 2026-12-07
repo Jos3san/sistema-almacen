@@ -78,3 +78,30 @@ forbidden_modules = [
 ]
 # core.catalog.public itself uses the catalog's internals: that path is allowed.
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Neither the catalog nor the stock depend on orders"
+type = "forbidden"
+source_modules = ["core.catalog", "core.stock"]
+forbidden_modules = ["core.orders"]
+
+[[tool.importlinter.contracts]]
+name = "Orders use the catalog and the stock only through their public files"
+type = "forbidden"
+source_modules = ["core.orders"]
+forbidden_modules = [
+    "core.catalog.api",
+    "core.catalog.import_service",
+    "core.catalog.importer",
+    "core.catalog.models",
+    "core.catalog.repository",
+    "core.catalog.schemas",
+    "core.catalog.service",
+    "core.stock.api",
+    "core.stock.initial_inventory",
+    "core.stock.models",
+    "core.stock.repository",
+    "core.stock.schemas",
+    "core.stock.service",
+]
+allow_indirect_imports = true

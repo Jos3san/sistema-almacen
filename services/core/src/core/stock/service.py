@@ -5,19 +5,17 @@ approved adjustments (and, later, dispatches and returns) all go through it.
 The stock is never edited directly (rule 1).
 """
 
-import functools
 from collections import defaultdict
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from almacen_security import TokenClaims
-from psycopg import errors as pg_errors
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.audit import service as audit
 from core.catalog import public as catalog
+from core.db import retry_once_on_deadlock
 from core.errors import BusinessRuleError, ConflictError, NotFoundError
 from core.stock import repository as repo
 from core.stock.models import (
@@ -29,6 +27,7 @@ from core.stock.models import (
     Transfer,
     TransferLine,
 )
+from core.stock.public import reservation_hooks
 from core.stock.schemas import (
     AdjustmentCreate,
     LocationStockOut,
@@ -47,23 +46,6 @@ class Change:
     quantity: int
     type: str
     only_available: bool = False  # True when it may not take reserved units (transfers)
-
-
-def retry_once_on_deadlock[**P, R](operation: Callable[P, R]) -> Callable[P, R]:
-    """Run the operation again once if PostgreSQL broke a deadlock (error 40P01, rule 11)."""
-
-    @functools.wraps(operation)
-    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        try:
-            return operation(*args, **kwargs)
-        except OperationalError as error:
-            if not isinstance(error.orig, pg_errors.DeadlockDetected):
-                raise
-            session = args[0]
-            session.rollback()
-            return operation(*args, **kwargs)
-
-    return wrapper
 
 
 def apply_movements(
@@ -95,14 +77,24 @@ def apply_movements(
                 f"Product {change.product_id}: the stock in location {change.location_id} "
                 f"would be negative ({balance.physical} + {change.quantity})"
             )
+        hooks = reservation_hooks()
+        if new_physical < balance.reserved and hooks is not None:
+            # Decision 2 (02/12): the orders keep what is left; the newest order
+            # loses its reservation first, and that part goes back to "to get".
+            balance.reserved -= hooks.release_newest(
+                session, change.product_id, change.location_id, balance.reserved - new_physical
+            )
         if new_physical < balance.reserved:
-            # Decision 2 (02/12): releasing reservations (newest order first) arrives
-            # with orders in week 6. Until then there are no reservations.
             raise BusinessRuleError(
                 f"Product {change.product_id}: the physical stock would fall below what is "
                 "reserved for orders"
             )
         balance.physical = new_physical
+        if change.quantity > 0 and hooks is not None and balance.available > 0:
+            # RF-42 (rule 4): stock came in, so waiting orders get it, oldest first.
+            balance.reserved += hooks.fill_shortages(
+                session, change.product_id, change.location_id, balance.available
+            )
         session.add(
             StockMovement(
                 product_id=change.product_id,
@@ -176,7 +168,6 @@ def create_receipt(session: Session, user: TokenClaims, data: ReceiptCreate) -> 
             "receipt",
             receipt.id,
         )
-        # RF-42 (assign shortages, oldest order first) connects here in week 6.
         audit.record(
             session,
             user,

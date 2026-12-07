@@ -2,7 +2,7 @@
 
 Explicación en español de cada archivo y función de `services/core`. Se actualiza **en el mismo Pull Request** que cambia el código (convención en CLAUDE.md). En el código, los comentarios y *docstrings* van en inglés.
 
-Última actualización: 03/12/2026 · Semana 5 (stock completo, con el inventario inicial desde Excel).
+Última actualización: 07/12/2026 · Semana 6 (pedidos, parte 1: reservas, faltantes, caja abierta y pagos).
 
 ## Qué es `core`
 El servicio principal del sistema: catálogo, stock, pedidos y despachos (docs/06 D1.2, ADR-0003). Hoy tiene el catálogo (semana 4) y el stock (semana 5); pedidos y despachos llegan en las semanas 6 y 7.
@@ -24,12 +24,14 @@ services/core/
 │   └── core/           el paquete de Python "core" (el código de la aplicación)
 │       ├── __init__.py marca la carpeta como paquete
 │       ├── config.py   lee la configuración de las variables de entorno
-│       ├── db.py       conexión a PostgreSQL, Base de las tablas y sesión por petición
+│       ├── db.py       conexión a PostgreSQL, Base de las tablas, sesión por petición y reintento ante deadlock
+│       ├── numbering.py  numeración sin saltos (tabla contador, regla 12)
 │       ├── errors.py   errores del dominio (404, 409, 422)
 │       ├── excel.py    lectura de archivos Excel, compartida por catálogo y stock
 │       ├── audit/      registro de auditoría (solo inserciones)
 │       ├── catalog/    catálogo: models, schemas, repository, service, api y public (fachada)
-│       ├── stock/      stock: saldos, kardex, ingresos, transferencias y ajustes
+│       ├── stock/      stock: saldos, kardex, ingresos, transferencias, ajustes y public (fachada)
+│       ├── orders/     pedidos: reservas, faltantes, caja abierta, pagos y por conseguir
 │       ├── logging_config.py  logs en JSON por la salida estándar
 │       ├── security.py  validador de tokens y guardia de endpoints (usa libs/security)
 │       └── main.py     crea la aplicación FastAPI y sus rutas
@@ -41,6 +43,7 @@ services/core/
     ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (37: clientes, proveedores e importación)
     ├── test_stock.py         pruebas del stock (12), incluida la de concurrencia
     ├── test_initial_inventory.py  pruebas del inventario inicial (10) con la plantilla real
+    ├── test_orders.py        pruebas de pedidos (20), incluida la de concurrencia
     ├── test_me.py            pruebas de GET /v1/me con tokens reales (T-11)
     └── test_migrations.py    pruebas de los usuarios de la base y de las migraciones
 ```
@@ -158,9 +161,11 @@ Debe correr dentro de la transacción de quien la llama: el documento (ingreso, 
 
 **Fachada del catálogo** (`catalog/public.py`): el stock necesita saber si un producto, una presentación o una ubicación existen, pero **no** debe usar las tablas ni el servicio del catálogo directamente. `public.py` le entrega solo lo necesario (datos simples, `dataclass`) con funciones como `get_presentation`, `search_products` o `minimum_stock`. Así el catálogo puede cambiar por dentro sin romper el stock, y si un día el stock se separa en otro servicio, esas funciones se vuelven llamadas HTTP.
 
-**Límites entre módulos con import-linter** (DT-1, disparado el 02/12): en `pyproject.toml`, `[tool.importlinter]` define dos contratos que la CI revisa:
+**Límites entre módulos con import-linter** (DT-1, disparado el 02/12): en `pyproject.toml`, `[tool.importlinter]` define los contratos que la CI revisa:
 1. El catálogo **no** importa nada del stock.
 2. El stock usa el catálogo **solo** a través de `core.catalog.public`.
+3. Ni el catálogo ni el stock importan pedidos (semana 6).
+4. Pedidos usa el catálogo y el stock **solo** por `catalog/public.py` y `stock/public.py`.
 
 Si alguien rompe un límite, `uv run lint-imports` falla y el PR no se puede fusionar. Se probó rompiéndolo a propósito.
 
@@ -195,6 +200,71 @@ Si alguien rompe un límite, `uv run lint-imports` falla y el PR no se puede fus
 | `test_concurrent_transfers_never_oversell` | 10 transferencias de 1 unidad **a la vez** con solo 5 disponibles: exactamente 5 pasan y el saldo final es exacto |
 
 **Por qué importa el test de concurrencia:** sin el bloqueo, dos vendedores podrían ver "queda 1" al mismo tiempo y llevarse los dos esa misma unidad. El test usa 10 hilos (`ThreadPoolExecutor`), cada uno con su propia conexión, contra un PostgreSQL real: si alguien quitara el `FOR UPDATE`, fallaría.
+
+## Pedidos (`src/core/orders/`, semana 6)
+Diseño y decisiones del 07/12 en **docs/09-modelo-fisico.md** (sección "Pedidos y pagos"). La idea central: un pedido **reserva lo disponible** y el resto queda **por conseguir**; cuando entra stock, se reserva solo para los pedidos que esperan, del más antiguo al más nuevo.
+
+| Archivo | Capa | Qué hace |
+| --- | --- | --- |
+| `models.py` | Tablas | `Order`, `OrderLine` (precio y factor congelados; `shortage` = por conseguir, `kept_quantity` = lo que se lleva, `amount` = importe) y `Payment` |
+| `repository.py` | Consultas | Bloquear el pedido y sus líneas; bloquear las líneas que esperan un producto (de la más antigua a la más nueva) o que tienen reserva; sumas de pagos; reporte de por conseguir |
+| `service.py` | Reglas | `create_order`, `add_line`, `change_line`, `close_shortages` (con la caja abierta), `cancel_order`, `add_payment`, `payment_summary` y las lecturas |
+| `reservations.py` | Enganche con el stock | `fill_shortages` y `release_newest`: lo que hace pedidos cuando el stock cambia |
+| `schemas.py` | Entrada y salida | Una presentación no se repite en un pedido; el pago negativo exige nota |
+| `api.py` | HTTP | Endpoints y permisos (ver "Rutas disponibles") |
+
+Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usarán también los despachos) y `retry_once_on_deadlock`, que pasó del stock a `core/db.py` porque ahora la usan los dos módulos.
+
+**Crear un pedido, paso a paso** (todo en una transacción):
+1. Si la `Idempotency-Key` ya existe, devuelve **ese** pedido (200). Si la usó otro usuario, 409.
+2. Revisa que el cliente, la ubicación y cada presentación estén activos y que la presentación tenga precio desde 1.
+3. **Bloquea los saldos** de sus productos (regla 11).
+4. Toma el número de `document_counters` con un `UPDATE ... RETURNING`: ese `UPDATE` bloquea la fila del contador hasta el final, así dos pedidos simultáneos reciben números seguidos. Si algo falla después, el número **no se consume**.
+5. Cada línea congela precio (escala según la cantidad) y factor, y reserva `min(lo pedido, disponible)`.
+6. Guarda y audita. Si dos reintentos llegan a la vez, el `UNIQUE` de la clave deja pasar uno y el otro recibe el pedido ya creado.
+
+**El orden de los bloqueos**, en todo core: **saldos → contador → pedido → líneas**. La regla que lo hace seguro: *quien toca las líneas de un producto en una ubicación tiene antes el saldo de ese producto*. Por eso modificar, cerrar o anular un pedido primero lee sus productos sin bloquear, bloquea sus saldos y **después** el pedido. Si entre medio alguien le agregó otro producto, responde 409 y el vendedor reintenta.
+
+**Dependencia invertida (stock ↔ pedidos):** cuando entra stock, el stock tiene que avisar a pedidos; pero pedidos ya usa el stock, y si el stock importara pedidos habría un ciclo. Entonces el stock **define lo que necesita** (`ReservationHooks` en `stock/public.py`: dos funciones) y pedidos lo cumple en `reservations.py`. `main.py` los conecta al arrancar con `register_reservation_hooks(reservations)`. El stock sigue sin conocer a pedidos: import-linter lo comprueba.
+
+| Cuándo | Qué pasa con las reservas |
+| --- | --- |
+| Entra stock (ingreso, transferencia de llegada, ajuste positivo) | `apply_movements` llama a `fill_shortages`: las líneas que esperan reciben, **del pedido más antiguo al más nuevo** (RF-42) |
+| Un ajuste deja el físico por debajo de lo reservado | `release_newest`: pierde la reserva primero el pedido **más nuevo** (decisión 2 del stock) |
+| Se baja una línea, se cierra un faltante o se anula | Lo liberado vuelve al stock y **se reasigna** en el acto a los pedidos que esperan |
+
+**Caja abierta** (decisión 2 de pedidos): se cobra según lo que el cliente se lleva. Al cerrar faltantes, si lo que se lleva no completa la presentación de la línea, `_open_box` mueve ese resto a las presentaciones más chicas que se venden, de la más grande a la más chica (`split_in_presentations`), cada una con su precio. Ejemplo con precios ficticios: 1 cajón de 4 docenas a S/ 100, solo hay 2 docenas → el cajón queda cerrado y se cobran 2 docenas a S/ 30 = S/ 60. Lo que no completa ni la presentación más chica que se vende (un producto que no se vende por unidad) vuelve al stock. `_reprice` aplica la escala de lo que se lleva: si el dueño responde H-9 de otra forma, **solo cambia esa función**.
+
+**Pagos:** solo se agregan (`core_app` no puede editarlos ni borrarlos). Un error o una devolución es un **pago negativo** con nota, y exige el permiso `payment.correct` (solo el dueño, migración de auth del 07/12). El estado de pago se calcula: `PENDING`, `PARTIAL` (adelanto) o `PAID`, con lo que falta pagar (`balance_due`) y el saldo a favor (`balance_in_favor`).
+
+**Migración** `20261207_9a1b2c3d4e5f_orders.py`: crea `document_counters` (con la fila `ORDER`), `orders`, `order_lines` y `payments`, con sus `CHECK` (la invariante `reservado + despachado + anulado ≤ pedido`), un índice parcial para encontrar rápido las líneas que esperan y el `REVOKE` sobre `payments`.
+
+**Tests** (`tests/test_orders.py`, 20):
+
+| Test | Qué comprueba |
+| --- | --- |
+| `test_order_endpoints_need_their_permissions` | 401 sin token; 403 sin permiso, también el pago negativo de un vendedor |
+| `test_an_order_needs_the_idempotency_key` | Sin la clave, 422 |
+| `test_order_reserves_what_is_available_and_the_rest_is_to_get` | 30 en stock, 3 docenas pedidas: 30 reservadas, 6 por conseguir, número 1 |
+| `test_price_follows_the_tier_of_the_quantity` | 24 unidades toman la escala desde 24 |
+| `test_a_presentation_without_price_from_one_cannot_be_sold` | 422 y no se guarda nada |
+| `test_the_same_idempotency_key_returns_the_same_order` | El reintento devuelve el mismo pedido (200); otro usuario con la clave, 409 |
+| `test_numbers_have_no_gaps_when_an_order_fails` | 1, (falla), 2 |
+| `test_incoming_stock_goes_to_the_oldest_order_first` | Llegan 15 para dos pedidos de 10: 10 y 5 |
+| `test_a_transfer_in_also_fills_shortages` | La transferencia de llegada también reserva |
+| `test_a_loss_below_reserved_takes_from_the_newest_order` | La merma le quita al pedido más nuevo |
+| `test_lowering_a_line_gives_its_units_to_the_waiting_order` | Lo liberado pasa al pedido que espera |
+| `test_adding_a_line_reserves_and_reprices` | Agregar reserva; subir la cantidad cambia de escala |
+| `test_open_box_charges_the_smaller_presentation` | El cajón abierto se cobra como 2 docenas |
+| `test_open_box_does_not_sell_loose_what_fits_no_presentation` | Lo que no completa un paquete vuelve al stock |
+| `test_cancelling_releases_the_reservation_to_the_waiting_order` | Anular libera y reasigna; un anulado no cambia ni recibe pagos |
+| `test_payment_status_and_balance_in_favor` | Adelanto, pagado, saldo a favor y devolución con pago negativo |
+| `test_payments_cannot_be_edited_or_deleted` | `core_app` no puede hacer UPDATE ni DELETE en `payments` |
+| `test_shortages_list_what_orders_wait_for` | El reporte suma lo que esperan los pedidos |
+| `test_concurrent_orders_never_reserve_twice` | 10 pedidos a la vez con 5 disponibles: 5 reservadas y números 1 a 10 sin saltos |
+| `test_split_in_presentations_uses_the_largest_first` | 30 = 2 docenas + 6 unidades; sin precio por unidad, sobran 6 |
+
+Varios tests comprueban además que **lo reservado en el saldo = la suma de lo reservado por las líneas** (`assert_reservations_match`): la reserva vive en dos lugares y nunca deben diferir.
 
 ## Seguridad (`src/core/security.py` y `GET /v1/me`, T-11)
 | Elemento | Qué es | Para qué |
@@ -344,6 +414,13 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `GET`, `POST /v1/adjustments` (`?status=PENDING`) | Ajustes propuestos | `adjustment.request` | Semana 5 |
 | `POST /v1/adjustments/{id}/approve` · `/reject` | El ajuste decidido | `adjustment.approve` | Semana 5 |
 | `POST /v1/locations/{id}/initial-inventory?dry_run=true` (archivo `.xlsx`) | Productos y unidades, o errores por fila (200, 409 o 422) | `inventory.initial_load` | Semana 5 |
+| `POST /v1/orders` (encabezado `Idempotency-Key`) | Pedido creado (201) o el mismo si se repite la clave (200) | `order.create` | Semana 6 |
+| `GET /v1/orders?status=&seller_id=&customer_id=&number=` · `GET /v1/orders/{id}` | Pedidos con total y estado de pago / un pedido con sus líneas | `order.read` | Semana 6 |
+| `POST /v1/orders/{id}/lines` · `PATCH /v1/orders/{id}/lines/{line_id}` | El pedido modificado | `order.update` | Semana 6 |
+| `POST /v1/orders/{id}/close-shortages` | El pedido con los faltantes cerrados (caja abierta) | `order.close_shortage` | Semana 6 |
+| `POST /v1/orders/{id}/cancel` | El pedido anulado | `order.cancel` | Semana 6 |
+| `GET`, `POST /v1/orders/{id}/payments` | Pagos (el negativo exige `payment.correct`) | `payment.register` | Semana 6 |
+| `GET /v1/shortages?location_id=` | Productos por conseguir | `report.view` | Semana 6 |
 
 ## Cómo se levanta
 core corre dentro del entorno de Docker Compose, detrás del gateway Caddy: se usa en `http://localhost/api/core/...` (por ejemplo `http://localhost/api/core/docs`). Comandos y explicación en [infra.md](infra.md).

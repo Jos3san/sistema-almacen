@@ -8,12 +8,20 @@ service, only these functions need a new implementation (for example, HTTP calls
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.catalog import repository as repo
-from core.catalog.models import Location, MinimumStock, Presentation, Product, Supplier
+from core.catalog.models import (
+    Customer,
+    Location,
+    MinimumStock,
+    Presentation,
+    Product,
+    Supplier,
+)
 
 
 @dataclass(frozen=True)
@@ -26,6 +34,16 @@ class PresentationInfo:
     factor: int
     active: bool
     product_active: bool
+    tiers: tuple[tuple[int, Decimal], ...] = ()  # (min_quantity, price), smallest first
+
+    @property
+    def sellable(self) -> bool:
+        """Active, of an active product, and with a price from 1 unit (docs/09, catalog rules)."""
+        return self.active and self.product_active and bool(self.tiers) and self.tiers[0][0] == 1
+
+    def price_for(self, quantity: int) -> Decimal:
+        """Price of the tier with the largest min_quantity <= quantity (docs/03 rule 6)."""
+        return [price for min_quantity, price in self.tiers if min_quantity <= quantity][-1]
 
 
 @dataclass(frozen=True)
@@ -38,6 +56,19 @@ class ProductInfo:
     base_unit: str
     active: bool
     presentations: tuple[tuple[str, int], ...]  # (name, factor), largest factor first
+
+
+@dataclass(frozen=True)
+class CustomerInfo:
+    """A customer as an order needs it."""
+
+    id: int
+    name: str
+    document_type: str | None
+    document_number: str | None
+    address: str | None
+    phone: str | None
+    active: bool
 
 
 @dataclass(frozen=True)
@@ -69,15 +100,63 @@ def _product_info(product: Product) -> ProductInfo:
     )  # fmt: skip
 
 
+def _presentation_info(presentation: Presentation, product_active: bool) -> PresentationInfo:
+    return PresentationInfo(
+        presentation.id, presentation.product_id, presentation.name, presentation.factor,
+        presentation.active, product_active,
+        tuple((t.min_quantity, t.price) for t in presentation.price_tiers),
+    )  # fmt: skip
+
+
 def get_presentation(session: Session, presentation_id: int) -> PresentationInfo | None:
-    """A presentation with its product's status, or None."""
+    """A presentation with its prices and its product's status, or None."""
     presentation = repo.get_presentation(session, presentation_id)
     if presentation is None:
         return None
-    return PresentationInfo(
-        presentation.id, presentation.product_id, presentation.name, presentation.factor,
-        presentation.active, presentation.product.active,
-    )  # fmt: skip
+    return _presentation_info(presentation, presentation.product.active)
+
+
+def presentations_of(session: Session, product_id: int) -> list[PresentationInfo]:
+    """Every presentation of a product with its prices, largest factor first."""
+    product = repo.get_product(session, product_id)
+    if product is None:
+        return []
+    infos = [_presentation_info(p, product.active) for p in product.presentations]
+    return sorted(infos, key=lambda info: -info.factor)
+
+
+def describe_presentations(
+    session: Session, presentation_ids: Iterable[int]
+) -> dict[int, tuple[str, str, str]]:
+    """{presentation_id: (product SKU, product name, presentation name)} in one query."""
+    ids = set(presentation_ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(Presentation.id, Product.sku, Product.name, Presentation.name)
+        .join(Product, Product.id == Presentation.product_id)
+        .where(Presentation.id.in_(ids))
+    )
+    return {row[0]: (row[1], row[2], row[3]) for row in rows}
+
+
+def get_customer(session: Session, customer_id: int) -> CustomerInfo | None:
+    """A customer, or None."""
+    c = session.get(Customer, customer_id)
+    if c is None:
+        return None
+    return CustomerInfo(
+        c.id, c.name, c.document_type, c.document_number, c.address, c.phone, c.active
+    )
+
+
+def customer_names(session: Session, customer_ids: Iterable[int]) -> dict[int, str]:
+    """{customer_id: name} in one query, for lists."""
+    ids = set(customer_ids)
+    if not ids:
+        return {}
+    rows = session.execute(select(Customer.id, Customer.name).where(Customer.id.in_(ids)))
+    return {customer_id: name for customer_id, name in rows}
 
 
 def get_product(session: Session, product_id: int) -> ProductInfo | None:
@@ -149,15 +228,20 @@ def minimum_stock(session: Session, product_ids: Iterable[int]) -> dict[tuple[in
 
 __all__ = [
     "CodeMatch",
+    "CustomerInfo",
     "LocationInfo",
     "PresentationInfo",
     "ProductInfo",
     "active_locations",
+    "customer_names",
+    "describe_presentations",
     "find_by_codes",
+    "get_customer",
     "get_location",
     "get_presentation",
     "get_product",
     "minimum_stock",
+    "presentations_of",
     "search_products",
     "supplier_is_active",
 ]

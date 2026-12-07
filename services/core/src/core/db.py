@@ -1,12 +1,15 @@
 """Database connection of the core service (SQLAlchemy 2 + psycopg, PostgreSQL)."""
 
-from collections.abc import Iterator
+import functools
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends
+from psycopg import errors as pg_errors
 from sqlalchemy import DateTime, Engine, create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session
 
 from core.config import get_settings
@@ -42,3 +45,24 @@ def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Sess
     """Give each request its own session; services open the transaction (docs/06 D1.11)."""
     with Session(engine, expire_on_commit=False) as session:
         yield session
+
+
+def retry_once_on_deadlock[**P, R](operation: Callable[P, R]) -> Callable[P, R]:
+    """Run the operation again once if PostgreSQL broke a deadlock (error 40P01, rule 11).
+
+    The operation must receive the Session as its first argument and open its
+    own transaction, so running it again starts from a clean state.
+    """
+
+    @functools.wraps(operation)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return operation(*args, **kwargs)
+        except OperationalError as error:
+            if not isinstance(error.orig, pg_errors.DeadlockDetected):
+                raise
+            session = args[0]
+            session.rollback()
+            return operation(*args, **kwargs)
+
+    return wrapper

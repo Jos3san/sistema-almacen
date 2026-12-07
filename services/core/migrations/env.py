@@ -11,6 +11,8 @@ from sqlalchemy import create_engine, pool
 
 import core.audit.models  # noqa: F401  (registers the tables in Base.metadata)
 import core.catalog.models  # noqa: F401
+import core.numbering  # noqa: F401
+import core.orders.models  # noqa: F401
 import core.stock.models  # noqa: F401
 from core.db import Base
 from core.logging_config import configure_logging

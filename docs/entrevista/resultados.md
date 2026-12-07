@@ -60,7 +60,7 @@ Fuente: entrevista de 93 preguntas + aclaraciones posteriores. Documentos recibi
 
 ## Pendiente de aclarar
 - ~~#56~~ Resuelto: productos y precios se mantienen **solo en este sistema** (fuente de verdad). En el sistema de facturación se ingresan a mano al emitir el comprobante.
-- H-9: si al cerrar faltantes la cantidad final baja de la escala de precio, ¿se mantiene el precio pactado? (propuesta: sí). Confirmar.
+- H-9: 07/12, Jossan: se cobra según lo que se lleva; si un cajón se abre, el resto pasa a la presentación menor con su precio ("caja abierta", docs/03 regla 17). Falta confirmar con el dueño el caso de la misma presentación que baja de escala (propuesta: recalcular).
 - Supuesto H-3: un pedido separado **sin pago** tampoco vence solo; lo anula el dueño. Confirmar.
 - Supuesto: cada tienda guarda su propio stock (cada tienda es una ubicación con stock). Confirmar.
 - Conectividad del almacén externo.
