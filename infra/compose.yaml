@@ -66,6 +66,12 @@ services:
       FORWARDED_ALLOW_IPS: "*"
       # auth's public key, to validate access tokens without calling auth (ADR-0007).
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+      # The business on the sale note. Real values go in infra/.env (never committed);
+      # without them, development uses these fictitious ones.
+      BUSINESS_NAME: ${BUSINESS_NAME:-Librería Ejemplo}
+      BUSINESS_RUC: ${BUSINESS_RUC:-20000000001}
+      BUSINESS_ADDRESS: ${BUSINESS_ADDRESS:-Av. Ejemplo 123, Lima}
+      BUSINESS_PHONE: ${BUSINESS_PHONE:-999 000 000}
     volumes:
       # Created by infra/scripts/generate_jwt_keys.py; never committed.
       - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro

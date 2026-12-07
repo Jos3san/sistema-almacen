@@ -550,3 +550,96 @@ def test_split_in_presentations_uses_the_largest_first():
 
     pieces, left = service.split_in_presentations(30, [unpriced, dozen])
     assert ([(p.name, n) for p, n in pieces], left) == ([("DOCENA", 2)], 6)
+
+
+# ---------- sale note (UC-19) ----------
+
+
+@pytest.fixture
+def business(tmp_path):
+    """Fictitious business data, with a small logo file, instead of the BUSINESS_* variables."""
+    from PIL import Image
+
+    from core.config import BusinessSettings, get_business_settings
+    from core.main import app
+
+    logo = tmp_path / "logo.png"
+    Image.new("RGB", (40, 20), "navy").save(logo)
+    settings = BusinessSettings(
+        name="Librería Ejemplo", ruc="20000000001", address="Av. Ejemplo 123", logo_path=logo
+    )
+    app.dependency_overrides[get_business_settings] = lambda: settings
+    return settings
+
+
+def pdf_text(content: bytes) -> str:
+    """All the text of a PDF, to check what it says."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    return "\n".join(page.extract_text() for page in PdfReader(BytesIO(content)).pages)
+
+
+def test_sale_note_shows_the_current_quantities(client, owner, seller, world, business):
+    """After an open box, the note charges 2 dozens and no longer lists the box (rule 19).
+    It is a PDF with the order's number, never cached (it holds personal data)."""
+    receive(client, owner, world, [("dozen", 2)])
+    created = order(client, seller, world, [("box", 1)]).json()
+    client.post(f"/v1/orders/{created['id']}/close-shortages", json={}, headers=seller)
+
+    response = client.get(f"/v1/orders/{created['id']}/sale-note.pdf", headers=seller)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["cache-control"] == "no-store"
+    assert 'filename="nota-de-venta-000001.pdf"' in response.headers["content-disposition"]
+    text = pdf_text(response.content)
+    for expected in (
+        "Librería Ejemplo",
+        "RUC 20000000001",
+        "NOTA DE VENTA N.º 000001",
+        "Cliente Ejemplo",
+        "Lápiz (DOCENA)",
+        "S/ 60.00",
+        "no es un comprobante de pago",
+    ):
+        assert expected in text
+    assert "CAJON" not in text
+
+
+def test_sale_note_needs_order_read(client, as_user, seller, world, business):
+    """No token: 401; without order.read (a courier): 403; an order that does not exist: 404."""
+    created = order(client, seller, world, [("unit", 1)]).json()
+    url = f"/v1/orders/{created['id']}/sale-note.pdf"
+
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=as_user(["payment.register"])).status_code == 403
+    assert client.get("/v1/orders/999/sale-note.pdf", headers=seller).status_code == 404
+
+
+def test_sale_note_survives_characters_the_font_cannot_print(
+    client, owner, seller, world, business
+):
+    """A customer name with an emoji does not break the PDF: the character becomes "?".
+    The order also has notes and units still to get, which add text at the end."""
+    customer = client.post("/v1/customers", json={"name": "Ana 😀 Pérez"}, headers=owner).json()
+    response = client.post(
+        "/v1/orders",
+        json={
+            "customer_id": customer["id"],
+            "location_id": world["store"],
+            "delivery_mode": "OWN_DELIVERY",
+            "notes": "Entregar por la tarde",
+            "lines": [{"presentation_id": world["unit"], "quantity": 3}],
+        },
+        headers={**seller, "Idempotency-Key": str(uuid4())},
+    ).json()
+
+    note = client.get(f"/v1/orders/{response['id']}/sale-note.pdf", headers=seller)
+
+    assert note.status_code == 200
+    text = pdf_text(note.content)
+    assert "Ana ? Pérez" in text
+    assert "productos por conseguir" in text
+    assert "Observaciones: Entregar por la tarde" in text

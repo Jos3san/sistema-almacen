@@ -7,7 +7,7 @@ Parte D4 del diseño (docs/06): tablas reales, claves, restricciones e índices 
 | auth: usuarios, perfiles, permisos y sesiones | `auth_db` | Hecho (22/11): ver docs/codigo/auth.md |
 | catálogo: productos, presentaciones, precios, ubicaciones, clientes, proveedores, auditoría | `core_db` | Hecho (25/11 – 01/12) |
 | stock y kardex: saldos, movimientos, ingresos, transferencias, ajustes, inventario inicial | `core_db` | Hecho (02/12 – 03/12) |
-| **pedidos y pagos** | `core_db` | **Diseño del 07/12**; parte 1 construida el 07/12 (falta la nota de venta) |
+| **pedidos y pagos** | `core_db` | **Diseño del 07/12**; API y nota de venta construidas el 07/12 |
 | despachos | `core_db` | Semana 7 |
 
 ## Convenciones de todas las tablas
