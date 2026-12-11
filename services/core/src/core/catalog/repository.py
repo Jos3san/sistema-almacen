@@ -16,6 +16,28 @@ from core.catalog.models import (
 
 NamedModel = type[Category] | type[Brand] | type[Location]
 
+# Searches ignore case and Spanish accents: on a phone people type "lapiz" for "Lápiz"
+# and "nino" for "Niño". translate() is built into PostgreSQL (no extension needed).
+_ACCENTED = "ÁÉÍÓÚÜÑáéíóúüñ"
+_PLAIN = "AEIOUUNaeiouun"
+_FOLD = str.maketrans(_ACCENTED, _PLAIN)
+
+
+def _folded(column):
+    """The column without accents and in lower case, for a search."""
+    return func.lower(func.translate(column, _ACCENTED, _PLAIN))
+
+
+def _contains(text: str) -> str:
+    """LIKE pattern for 'contains the text', folded like _folded.
+
+    The backslash (the escape character) is escaped first, then % and _, so a
+    search for "50%" or "a_b" looks for those characters literally.
+    """
+    folded = text.strip().translate(_FOLD).lower()
+    escaped = folded.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
+    return f"%{escaped}%"
+
 
 def list_all(session: Session, model: NamedModel, only_active: bool) -> list:
     """All categories, brands or locations, sorted by name."""
@@ -84,10 +106,10 @@ def search_products(
     conditions = []
     if text:
         lowered = text.strip().lower()
-        pattern = f"%{lowered.replace('%', r'\%').replace('_', r'\_')}%"
+        pattern = _contains(text)
         conditions.append(
             or_(
-                func.lower(Product.name).like(pattern, escape="\\"),
+                _folded(Product.name).like(pattern, escape="\\"),
                 func.lower(Product.sku) == lowered,
                 Product.barcode == text.strip(),
             )
@@ -153,11 +175,10 @@ def search_customers(
     """Customers whose name contains the text, or whose document number equals it."""
     conditions = []
     if text:
-        lowered = text.strip().lower()
-        pattern = f"%{lowered.replace('%', r'\%').replace('_', r'\_')}%"
+        pattern = _contains(text)
         conditions.append(
             or_(
-                func.lower(Customer.name).like(pattern, escape="\\"),
+                _folded(Customer.name).like(pattern, escape="\\"),
                 Customer.document_number == text.strip(),
             )
         )
@@ -185,11 +206,10 @@ def search_suppliers(
     """Suppliers whose business name contains the text, or whose RUC equals it."""
     conditions = []
     if text:
-        lowered = text.strip().lower()
-        pattern = f"%{lowered.replace('%', r'\%').replace('_', r'\_')}%"
+        pattern = _contains(text)
         conditions.append(
             or_(
-                func.lower(Supplier.business_name).like(pattern, escape="\\"),
+                _folded(Supplier.business_name).like(pattern, escape="\\"),
                 Supplier.ruc == text.strip(),
             )
         )

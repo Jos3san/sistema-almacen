@@ -118,16 +118,24 @@ def _after_change(order: Order) -> None:
     order.updated_at = datetime.now(UTC)
 
 
-def _reprice(line: OrderLine, info: catalog.PresentationInfo) -> None:
+def _reprice(line: OrderLine) -> None:
     """Charge for what the customer actually takes (decision 2 of orders, H-9).
 
-    The price is the tier of the presentations kept (asked for minus closed).
-    H-9 (a smaller quantity falling into a lower tier) is not confirmed by the
-    owner yet: if the answer is "keep the agreed price", only this function changes.
+    The price is the tier of the presentations kept (asked for minus closed),
+    looked up in the tiers the line FROZE when it was priced (docs/03 rule 6):
+    a later price change in the catalog does not reach this order. Lines older
+    than the frozen tiers keep their price. H-9 is not confirmed by the owner
+    yet: if the answer is "keep the agreed price", only this function changes.
     """
     kept = line.kept_quantity // line.factor
-    if kept >= 1 and info.sellable:
-        line.unit_price = info.price_for(kept)
+    if kept >= 1 and line.frozen_tiers:
+        line.unit_price = catalog.price_in(line.frozen_tiers, kept)
+
+
+def _price(line: OrderLine, info: catalog.PresentationInfo, quantity: int) -> None:
+    """Price a line with the current tiers of its presentation, and freeze them."""
+    line.unit_price = info.price_for(quantity)
+    line.freeze_tiers(info.tiers)
 
 
 def split_in_presentations(
@@ -224,12 +232,12 @@ def _new_line(
         presentation_id=info.id,
         quantity=line_in.quantity,
         factor=info.factor,
-        unit_price=info.price_for(line_in.quantity),
-        base_quantity=line_in.quantity * info.factor,
+        base_quantity=catalog.base_units(line_in.quantity, info.factor),
         reserved_quantity=0,
         dispatched_quantity=0,
         cancelled_quantity=0,
     )
+    _price(line, info, line_in.quantity)
     _reserve_what_is_available(session, line)
     return line
 
@@ -280,8 +288,16 @@ def change_line(
             _release(session, line, line.reserved_quantity)
             line.cancelled_quantity = line.base_quantity - line.dispatched_quantity
         else:
-            info = _sellable(session, line.presentation_id)
-            new_base = data.quantity * line.factor
+            info = catalog.get_presentation(session, line.presentation_id)
+            can_sell = info is not None and info.sellable
+            # A presentation that is no longer sold can still go DOWN (the customer
+            # takes less), never up; its price then comes from the frozen tiers.
+            if not can_sell and data.quantity > line.quantity:
+                raise BusinessRuleError(
+                    f"The presentation {line.presentation_id} is no longer sold: its "
+                    "quantity can only go down"
+                )
+            new_base = catalog.base_units(data.quantity, line.factor)
             if new_base < line.dispatched_quantity:
                 raise BusinessRuleError("The quantity cannot be less than what was dispatched")
             _release(
@@ -291,7 +307,10 @@ def change_line(
             )
             line.cancelled_quantity = 0
             line.quantity, line.base_quantity = data.quantity, new_base
-            line.unit_price = info.price_for(data.quantity)
+            if can_sell:
+                _price(line, info, data.quantity)  # decision 2: today's tiers
+            elif line.frozen_tiers:
+                line.unit_price = catalog.price_in(line.frozen_tiers, data.quantity)
             _reserve_what_is_available(session, line)
         _refill(session, line.product_id, line.location_id)
         _after_change(order)
@@ -331,7 +350,7 @@ def close_shortages(
             line.cancelled_quantity += line.shortage
             presentations = catalog.presentations_of(session, line.product_id)
             _open_box(session, order, line, presentations)
-            _reprice(line, next(p for p in presentations if p.id == line.presentation_id))
+            _reprice(line)
         for product_id in {line.product_id for line in lines}:
             _refill(session, product_id, order.location_id)
         _after_change(order)
@@ -362,24 +381,25 @@ def _open_box(
         target = next((li for li in order.lines if li.presentation_id == info.id), None)
         units = count * info.factor
         if target is None:
+            # A smaller presentation that was not in the order: today's price (H-9).
             target = OrderLine(
                 product_id=line.product_id,
                 location_id=line.location_id,
                 presentation_id=info.id,
                 quantity=count,
                 factor=info.factor,
-                unit_price=info.price_for(count),
                 base_quantity=units,
                 reserved_quantity=units,
                 dispatched_quantity=0,
                 cancelled_quantity=0,
             )
+            _price(target, info, count)
             order.lines.append(target)
         else:
             target.quantity += count
             target.base_quantity += units
             target.reserved_quantity += units
-            _reprice(target, info)
+            _reprice(target)
     # Units that fit no sellable presentation are not sold loose: back to the stock.
     stock.release(session, line.product_id, line.location_id, left)
 
@@ -415,7 +435,10 @@ def cancel_order(session: Session, user: TokenClaims, order_id: int) -> Order:
 def add_payment(session: Session, user: TokenClaims, order_id: int, data: PaymentIn) -> Payment:
     """Register money received (or returned, if negative). Payments are never edited."""
     with session.begin():
-        order = repo.get(session, order_id)
+        # Lock the order's row (not its lines: no stock is touched, rule 11): a payment
+        # and a cancellation at the same moment wait for each other, so a payment
+        # never lands on an order that was cancelled while it was being saved.
+        order = repo.lock_order_only(session, order_id)
         if order is None:
             raise NotFoundError("The order does not exist")
         if data.amount > 0 and order.status == "CANCELLED":

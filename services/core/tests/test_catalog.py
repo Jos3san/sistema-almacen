@@ -172,6 +172,32 @@ def test_search_by_name_sku_or_barcode(client, owner, category_id):
     assert len(page["items"]) == 1
 
 
+def test_search_ignores_accents_and_case(client, owner, category_id):
+    """On a phone people type without accents: "LAPIZ" finds "Lápiz" and "lápiz" finds "Lapiz"."""
+    new_product(client, owner, category_id, name="Lápiz Ñandú HB")
+    new_product(client, owner, category_id, sku="EJ-0002", name="Lapiz sin tilde")
+
+    plain = client.get("/v1/products", params={"q": "LAPIZ"}, headers=owner).json()
+    accented = client.get("/v1/products", params={"q": "lápiz ñandu"}, headers=owner).json()
+
+    assert sorted(p["sku"] for p in plain["items"]) == ["EJ-0001", "EJ-0002"]
+    assert [p["sku"] for p in accented["items"]] == ["EJ-0001"]
+
+
+def test_search_takes_like_wildcards_literally(client, owner, category_id):
+    """%, _ and the backslash are searched as written: "50%" does not match everything."""
+    new_product(client, owner, category_id, name="Descuento 50% folder")
+    new_product(client, owner, category_id, sku="EJ-0002", name="Folder azul")
+
+    percent = client.get("/v1/products", params={"q": "50%"}, headers=owner)
+    underscore = client.get("/v1/products", params={"q": "r_a"}, headers=owner)
+    backslash = client.get("/v1/products", params={"q": "\\"}, headers=owner)
+
+    assert [p["sku"] for p in percent.json()["items"]] == ["EJ-0001"]
+    assert underscore.json()["items"] == []
+    assert (backslash.status_code, backslash.json()["items"]) == (200, [])
+
+
 # ---------- presentations and prices ----------
 
 
@@ -335,8 +361,11 @@ def test_search_customers_by_name_or_document(client, owner):
     by_document = client.get("/v1/customers", params={"q": "12345678"}, headers=owner).json()
     everyone = client.get("/v1/customers", headers=owner).json()
 
+    without_accent = client.get("/v1/customers", params={"q": "perez"}, headers=owner).json()
+
     assert [c["name"] for c in by_name["items"]] == ["Ana Torres"]
     assert [c["name"] for c in by_document["items"]] == ["Ana Torres"]
+    assert [c["name"] for c in without_accent["items"]] == ["Luis Pérez"]
     assert everyone["total"] == 2
 
 

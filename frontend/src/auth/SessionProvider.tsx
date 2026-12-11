@@ -13,7 +13,8 @@ const RETRY_MS = 30_000
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState>({ status: 'loading' })
 
-  const renew = useCallback(async () => {
+  /** Ask auth for a new token; returns it, or null if the session is over. */
+  const renew = useCallback(async (): Promise<string | null> => {
     try {
       const session = await refresh()
       setState(
@@ -21,6 +22,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           ? { status: 'signedIn', session }
           : { status: 'signedOut', notice: MESSAGES.expired },
       )
+      return session?.accessToken ?? null
     } catch (error) {
       // Keep the current token; the next attempt comes in RETRY_MS.
       setState((current) =>
@@ -28,6 +30,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           ? { ...current, session: { ...current.session } }
           : { status: 'signedOut', notice: (error as Error).message },
       )
+      return null
     }
   }, [])
 
@@ -46,7 +49,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session) return
     const wait = Math.max(session.expiresAt - Date.now() - RENEW_BEFORE_MS, RETRY_MS)
-    const timer = window.setTimeout(renew, wait)
+    const timer = window.setTimeout(() => void renew(), wait)
     return () => window.clearTimeout(timer)
   }, [session, renew])
 
@@ -70,7 +73,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <SessionContext.Provider value={{ state, signIn, signOut }}>{children}</SessionContext.Provider>
+    <SessionContext.Provider value={{ state, signIn, signOut, renewToken: renew }}>
+      {children}
+    </SessionContext.Provider>
   )
 }
 

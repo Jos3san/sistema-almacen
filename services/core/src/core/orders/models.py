@@ -5,6 +5,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from sqlalchemy import BigInteger, ForeignKey, Identity, Numeric, String, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.db import Base
@@ -63,6 +64,9 @@ class OrderLine(Base):
     quantity: Mapped[int]
     factor: Mapped[int]
     unit_price: Mapped[Decimal] = mapped_column(Money)
+    # The price tiers of the presentation when the line was priced: [[min_quantity, "price"]].
+    # Closing shortages re-prices with THESE, not with today's catalog (docs/03 rule 6).
+    price_tiers: Mapped[list] = mapped_column(JSONB, default=list)
     base_quantity: Mapped[int]
     reserved_quantity: Mapped[int] = mapped_column(default=0)
     dispatched_quantity: Mapped[int] = mapped_column(default=0)
@@ -82,6 +86,15 @@ class OrderLine(Base):
     def kept_quantity(self) -> int:
         """Units the customer will take: everything asked for except what was closed."""
         return self.base_quantity - self.cancelled_quantity
+
+    def freeze_tiers(self, tiers: tuple[tuple[int, Decimal], ...]) -> None:
+        """Keep the presentation's current price tiers in the line (when it is priced)."""
+        self.price_tiers = [[min_quantity, str(price)] for min_quantity, price in tiers]
+
+    @property
+    def frozen_tiers(self) -> tuple[tuple[int, Decimal], ...]:
+        """The tiers kept by freeze_tiers, smallest first; empty in lines older than them."""
+        return tuple((min_quantity, Decimal(price)) for min_quantity, price in self.price_tiers)
 
     @property
     def amount(self) -> Decimal:

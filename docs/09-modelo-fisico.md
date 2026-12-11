@@ -63,7 +63,7 @@ erDiagram
 | `GET /categories`, `GET /brands`, `GET /locations` | Sesión iniciada (lecturas de apoyo, docs/06 D2) |
 | `POST`, `PATCH` de categorías y marcas | `catalog.manage` |
 | `POST`, `PATCH /locations` | `location.manage` |
-| `GET /products` (búsqueda por nombre, SKU o código de barras; filtros por categoría y activo; paginado) y `GET /products/{id}` (con presentaciones y precios) | `stock.read` |
+| `GET /products` (búsqueda por nombre **sin importar mayúsculas ni tildes**, SKU o código de barras exactos; filtros por categoría y activo; paginado) y `GET /products/{id}` (con presentaciones y precios) | `stock.read` |
 | `POST /products`, `PATCH /products/{id}`, presentaciones, stock mínimo | `catalog.manage` (y `cost.view` si incluye el costo) |
 | `PUT /presentations/{id}/price-tiers` (reemplaza las escalas de una presentación) | `price.edit` |
 | `POST /catalog/import` con la plantilla (`dry_run=true` solo valida y devuelve el reporte de errores por fila) | `catalog.import` |
@@ -177,7 +177,7 @@ erDiagram
 | Tabla | Columnas | Restricciones e índices |
 | --- | --- | --- |
 | `orders` | `id`, `number` integer, `idempotency_key` uuid, `customer_id` → customers, `location_id` → locations (desde dónde se despacha), `delivery_mode` varchar(10), `status` varchar(20), `notes`, `seller_id`, `seller_name`, `created_at`, `updated_at` | Único `number`; único `idempotency_key`; `delivery_mode IN ('PICKUP', 'OWN_DELIVERY', 'AGENCY')`; `status IN ('PENDING', 'PREPARING', 'PARTIALLY_DISPATCHED', 'DISPATCHED', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED')`. Índices en (`status`, `id`), `customer_id` y `seller_id`. El estado **se recalcula** en cada operación (docs/03, "Estados del pedido"); en la semana 6 solo aparecen `PENDING` y `CANCELLED` |
-| `order_lines` | `id`, `order_id` → orders, `product_id`, `location_id` (copia del pedido), `presentation_id`, `quantity` (en la presentación), `factor` y `unit_price` (congelados), `base_quantity`, `reserved_quantity`, `dispatched_quantity`, `cancelled_quantity` | `quantity >= 1`; `factor >= 1`; `unit_price > 0`; `base_quantity = quantity × factor`; todas las cantidades `>= 0`; **`reserved + dispatched + cancelled <= base_quantity`** (invariante de docs/03). Índice parcial para la asignación de faltantes: (`product_id`, `location_id`, `order_id`) **solo de las líneas con algo por conseguir** |
+| `order_lines` | `id`, `order_id` → orders, `product_id`, `location_id` (copia del pedido), `presentation_id`, `quantity` (en la presentación), `factor` y `unit_price` (congelados), `price_tiers` JSONB (la escala con que se tarificó, congelada; desde el 08/12), `base_quantity`, `reserved_quantity`, `dispatched_quantity`, `cancelled_quantity` | `quantity >= 1`; `factor >= 1`; `unit_price > 0`; `base_quantity = quantity × factor`; todas las cantidades `>= 0`; **`reserved + dispatched + cancelled <= base_quantity`** (invariante de docs/03). Índice parcial para la asignación de faltantes: (`product_id`, `location_id`, `order_id`) **solo de las líneas con algo por conseguir** |
 | `payments` | `id`, `order_id` → orders, `paid_at`, `amount` NUMERIC(12,2), `method` varchar(15), `notes`, `user_id`, `user_name` | `amount <> 0`; `method IN ('CASH', 'YAPE', 'TRANSFER')`. **`core_app` solo INSERT y SELECT**, como el kardex: un pago no se edita ni se borra (ver decisión 5) |
 | `document_counters` | `document_type` varchar(20) PK, `last_number` integer | `last_number >= 0`. Una fila por tipo (`ORDER`; `DISPATCH` en la semana 7) |
 

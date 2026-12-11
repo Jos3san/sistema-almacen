@@ -2,7 +2,7 @@
 
 Explicación en español de cada archivo y función de `services/core`. Se actualiza **en el mismo Pull Request** que cambia el código (convención en CLAUDE.md). En el código, los comentarios y *docstrings* van en inglés.
 
-Última actualización: 07/12/2026 · Semana 6 (pedidos: reservas, faltantes, caja abierta, pagos y nota de venta).
+Última actualización: 08/12/2026 · Semana 6 (pedidos: reservas, faltantes, caja abierta, pagos y nota de venta; arreglos de la revisión del 08/12).
 
 ## Qué es `core`
 El servicio principal del sistema: catálogo, stock, pedidos y despachos (docs/06 D1.2, ADR-0003). Hoy tiene el catálogo (semana 4) y el stock (semana 5); pedidos y despachos llegan en las semanas 6 y 7.
@@ -34,16 +34,17 @@ services/core/
 │       ├── orders/     pedidos: reservas, faltantes, caja abierta, pagos y por conseguir
 │       ├── logging_config.py  logs en JSON por la salida estándar
 │       ├── security.py  validador de tokens y guardia de endpoints (usa libs/security)
+│       ├── openapi.py  imprime la descripción de la API para los tipos del frontend (DT-7)
 │       └── main.py     crea la aplicación FastAPI y sus rutas
 └── tests/
     ├── test_health.py        pruebas de /health
     ├── test_health_ready.py  pruebas de /health/ready contra un PostgreSQL real
     ├── conftest.py           fixtures compartidas: un PostgreSQL migrado para toda la sesión, cliente como core_app, tokens de prueba
     ├── test_logging.py       pruebas de los logs: JSON, request id y datos sensibles
-    ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (37: clientes, proveedores e importación)
+    ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (40: clientes, proveedores, importación y búsquedas)
     ├── test_stock.py         pruebas del stock (12), incluida la de concurrencia
     ├── test_initial_inventory.py  pruebas del inventario inicial (10) con la plantilla real
-    ├── test_orders.py        pruebas de pedidos (23), incluidas la de concurrencia y la nota de venta
+    ├── test_orders.py        pruebas de pedidos (26), incluidas la de concurrencia y la nota de venta
     ├── test_me.py            pruebas de GET /v1/me con tokens reales (T-11)
     └── test_migrations.py    pruebas de los usuarios de la base y de las migraciones
 ```
@@ -108,11 +109,15 @@ Primer módulo con lógica de negocio. Diseño completo (tablas, reglas, API y p
 | --- | --- | --- |
 | Tabla | `customers`: documento **opcional** (cliente genérico, confirmado el 25/11); tipo y número van juntos; DNI de 8 dígitos y RUC de 11; documento único | `suppliers`: RUC de 11 dígitos, único y **no se puede cambiar** después |
 | Validación amable | `@model_validator` en `CustomerCreate` y `CustomerUpdate`: revisa varios campos a la vez y da mensajes claros (*"A DNI has exactly 8 digits"*). En el update solo revisa el documento si se envió (`model_fields_set`) | El RUC se valida con un patrón; enviar `ruc` al editar da 422 |
-| Búsqueda | Nombre (contiene) o número de documento (exacto), paginada | Razón social (contiene) o RUC (exacto), paginada |
+| Búsqueda | Nombre (contiene, **sin importar tildes**) o número de documento (exacto), paginada | Razón social (contiene, sin importar tildes) o RUC (exacto), paginada |
 | Permisos | `customer.manage` (Dueño y Vendedor) | Crear y editar: `supplier.manage`. Listar: `supplier.manage` **o** `stock.receive` (para registrar un ingreso, docs/06 D2) |
 | Auditoría | Alta y cambios, con el antes y el después | Igual |
 
 La base repite las reglas como `CHECK`/`UNIQUE` (ADR-0010): si el código fallara, los datos igual quedan válidos.
+
+**Búsquedas sin tildes** (08/12): en el celular casi nadie escribe tildes, y "lapiz" no encontraba "Lápiz". `repository.py` compara el nombre "doblado": `_folded(columna)` = `lower(translate(columna, 'ÁÉÍÓÚÜÑáéíóúüñ', 'AEIOUUNaeiouun'))` en PostgreSQL, y `_contains(texto)` hace lo mismo con lo que se escribió en Python. `translate()` viene con PostgreSQL: no hace falta la extensión `unaccent` (que exige permisos extra). Con unos cientos de productos no hace falta un índice para esto; si el catálogo creciera mucho, se agregaría un índice sobre esa expresión. Aplica a productos (y por eso a `GET /v1/stock`), clientes y proveedores. El SKU y el código de barras siguen siendo exactos. `%`, `_` y `\` se buscan tal cual (se "escapan"): "50%" no encuentra todo.
+
+**Cantidades absurdas** (08/12): `catalog.public.base_units(cantidad, factor)` calcula las unidades base y rechaza con 422 más de `MAX_LINE_UNITS` (10 millones) por línea. Sin esto, un error de tipeo (101 de una presentación de factor 100.000) desbordaba la columna `INTEGER` y daba un error 500. Lo usan los ingresos y las líneas de pedido.
 
 **Importación desde Excel** (HU-10): el dueño sube la plantilla de `docs/plantillas` y se cargan ubicaciones, productos, presentaciones, precios y stock mínimo de una vez.
 
@@ -206,7 +211,7 @@ Diseño y decisiones del 07/12 en **docs/09-modelo-fisico.md** (sección "Pedido
 
 | Archivo | Capa | Qué hace |
 | --- | --- | --- |
-| `models.py` | Tablas | `Order`, `OrderLine` (precio y factor congelados; `shortage` = por conseguir, `kept_quantity` = lo que se lleva, `amount` = importe) y `Payment` |
+| `models.py` | Tablas | `Order`, `OrderLine` (precio, factor y **escala de precios** congelados; `shortage` = por conseguir, `kept_quantity` = lo que se lleva, `amount` = importe) y `Payment` |
 | `repository.py` | Consultas | Bloquear el pedido y sus líneas; bloquear las líneas que esperan un producto (de la más antigua a la más nueva) o que tienen reserva; sumas de pagos; reporte de por conseguir |
 | `service.py` | Reglas | `create_order`, `add_line`, `change_line`, `close_shortages` (con la caja abierta), `cancel_order`, `add_payment`, `payment_summary` y las lecturas |
 | `reservations.py` | Enganche con el stock | `fill_shortages` y `release_newest`: lo que hace pedidos cuando el stock cambia |
@@ -221,7 +226,7 @@ Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usa
 2. Revisa que el cliente, la ubicación y cada presentación estén activos y que la presentación tenga precio desde 1.
 3. **Bloquea los saldos** de sus productos (regla 11).
 4. Toma el número de `document_counters` con un `UPDATE ... RETURNING`: ese `UPDATE` bloquea la fila del contador hasta el final, así dos pedidos simultáneos reciben números seguidos. Si algo falla después, el número **no se consume**.
-5. Cada línea congela precio (escala según la cantidad) y factor, y reserva `min(lo pedido, disponible)`.
+5. Cada línea congela precio (escala según la cantidad), factor y **la escala completa** de su presentación (`price_tiers`), y reserva `min(lo pedido, disponible)`.
 6. Guarda y audita. Si dos reintentos llegan a la vez, el `UNIQUE` de la clave deja pasar uno y el otro recibe el pedido ya creado.
 
 **El orden de los bloqueos**, en todo core: **saldos → contador → pedido → líneas**. La regla que lo hace seguro: *quien toca las líneas de un producto en una ubicación tiene antes el saldo de ese producto*. Por eso modificar, cerrar o anular un pedido primero lee sus productos sin bloquear, bloquea sus saldos y **después** el pedido. Si entre medio alguien le agregó otro producto, responde 409 y el vendedor reintenta.
@@ -236,7 +241,18 @@ Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usa
 
 **Caja abierta** (decisión 2 de pedidos): se cobra según lo que el cliente se lleva. Al cerrar faltantes, si lo que se lleva no completa la presentación de la línea, `_open_box` mueve ese resto a las presentaciones más chicas que se venden, de la más grande a la más chica (`split_in_presentations`), cada una con su precio. Ejemplo con precios ficticios: 1 cajón de 4 docenas a S/ 100, solo hay 2 docenas → el cajón queda cerrado y se cobran 2 docenas a S/ 30 = S/ 60. Lo que no completa ni la presentación más chica que se vende (un producto que no se vende por unidad) vuelve al stock. `_reprice` aplica la escala de lo que se lleva: si el dueño responde H-9 de otra forma, **solo cambia esa función**.
 
-**Pagos:** solo se agregan (`core_app` no puede editarlos ni borrarlos). Un error o una devolución es un **pago negativo** con nota, y exige el permiso `payment.correct` (solo el dueño, migración de auth del 07/12). El estado de pago se calcula: `PENDING`, `PARTIAL` (adelanto) o `PAID`, con lo que falta pagar (`balance_due`) y el saldo a favor (`balance_in_favor`).
+**Precios congelados** (regla 6, arreglado el 08/12): `_reprice` busca el precio en la escala que la línea **guardó** (`order_lines.price_tiers`), no en el catálogo de hoy. Antes, si el dueño subía los precios entre el pedido y el cierre de faltantes, el cliente pagaba el precio nuevo. Qué usa cada operación:
+
+| Operación | Escala usada | Por qué |
+| --- | --- | --- |
+| Crear, agregar línea, cambiar cantidad | La **de hoy**, y la congela de nuevo | Decisión 2 de pedidos: "se toma la escala vigente" |
+| Cerrar faltantes (misma presentación) | La **congelada** | Regla 6: lo pactado no cambia porque cambió el catálogo |
+| Caja abierta: presentación más chica que **no estaba** en el pedido | La de hoy (no hay una pactada) | Se pregunta al dueño junto con H-9 |
+| Líneas creadas antes de esta columna | Conservan su precio | La columna empieza vacía (`[]`) |
+
+**Presentación que ya no se vende** (08/12): si el dueño desactiva una presentación con pedidos abiertos, `change_line` deja **bajar** la cantidad (el cliente se lleva menos, con la escala congelada) pero no subirla (422). Antes no dejaba ni bajarla.
+
+**Pagos:** solo se agregan (`core_app` no puede editarlos ni borrarlos). `add_payment` **bloquea la fila del pedido** (08/12, `lock_order_only`): si alguien lo anula en el mismo instante, uno espera al otro y nunca entra un pago a un pedido que se anuló mientras se guardaba. No bloquea las líneas, porque solo puede bloquear las líneas de un producto quien tiene antes su saldo (regla 11), y un pago no toca el stock. Un error o una devolución es un **pago negativo** con nota, y exige el permiso `payment.correct` (solo el dueño, migración de auth del 07/12). El estado de pago se calcula: `PENDING`, `PARTIAL` (adelanto) o `PAID`, con lo que falta pagar (`balance_due`) y el saldo a favor (`balance_in_favor`).
 
 **Nota de venta** (`sale_note.py`, HU-25, UC-19): `GET /v1/orders/{id}/sale-note.pdf` devuelve un PDF A4 hecho con **fpdf2** (Python puro: la imagen no necesita paquetes del sistema operativo, decisión 6). `render()` es una función pura: recibe el pedido, el cliente y los datos del negocio y devuelve los bytes del PDF, así se prueba sin base de datos.
 
@@ -254,7 +270,9 @@ Para revisar cómo queda sin levantar nada, los tests leen el texto del PDF con 
 
 **Migración** `20261207_9a1b2c3d4e5f_orders.py`: crea `document_counters` (con la fila `ORDER`), `orders`, `order_lines` y `payments`, con sus `CHECK` (la invariante `reservado + despachado + anulado ≤ pedido`), un índice parcial para encontrar rápido las líneas que esperan y el `REVOKE` sobre `payments`.
 
-**Tests** (`tests/test_orders.py`, 23):
+**Migración** `20261208_b7c8d9e0f1a2_order_line_price_tiers.py`: agrega `order_lines.price_tiers` (JSONB, `[]` por defecto): la escala con la que se tarificó cada línea, como `[[cantidad mínima, "precio"], ...]`. El precio va como texto para no perder decimales (nunca float).
+
+**Tests** (`tests/test_orders.py`, 26):
 
 | Test | Qué comprueba |
 | --- | --- |
@@ -271,6 +289,9 @@ Para revisar cómo queda sin levantar nada, los tests leen el texto del PDF con 
 | `test_lowering_a_line_gives_its_units_to_the_waiting_order` | Lo liberado pasa al pedido que espera |
 | `test_adding_a_line_reserves_and_reprices` | Agregar reserva; subir la cantidad cambia de escala |
 | `test_open_box_charges_the_smaller_presentation` | El cajón abierto se cobra como 2 docenas |
+| `test_closing_shortages_uses_the_prices_agreed_in_the_order` | El dueño sube precios después del pedido: el cierre cobra con la escala del pedido |
+| `test_a_presentation_no_longer_sold_can_only_go_down` | Presentación desactivada: bajar sí (precio congelado), subir 422 |
+| `test_absurd_quantities_are_refused_not_a_server_error` | 101 × 100.000 unidades: 422 en el pedido y en el ingreso, nunca 500 |
 | `test_open_box_does_not_sell_loose_what_fits_no_presentation` | Lo que no completa un paquete vuelve al stock |
 | `test_cancelling_releases_the_reservation_to_the_waiting_order` | Anular libera y reasigna; un anulado no cambia ni recibe pagos |
 | `test_payment_status_and_balance_in_favor` | Adelanto, pagado, saldo a favor y devolución con pago negativo |
@@ -376,6 +397,7 @@ Comandos (desde `services/core`):
 | `uv run ruff format .` | Formatea el código (espacios, comillas, sangrías) |
 | `uv run ruff check .` | Revisa errores y estilo; con `--fix` arregla lo que puede solo |
 | `uv run lint-imports` | Revisa los límites entre módulos (el stock solo usa `catalog.public`) |
+| `uv run python -m core.openapi > ../../frontend/src/api/core.openapi.json` | Escribe la descripción de la API para los tipos del frontend (DT-7). Después, en `frontend/`: `npm run api:types`. La CI falla si el archivo quedó desactualizado |
 
 **Rutina antes de cada commit:** `ruff format .` → `ruff check .` → `lint-imports` → `pytest`. Los tres deben quedar en verde; la CI (semana 2) correrá lo mismo en cada Pull Request.
 

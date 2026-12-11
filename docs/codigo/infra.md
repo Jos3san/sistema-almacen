@@ -122,7 +122,7 @@ El ruleset `proteger-main` exige los dos jobs en verde y solo permite fusionar c
 | `frontend / lint, tests and build` | Node 24.22.1, `npm ci`, Prettier, oxlint, **tipos de la API al día** (`npm run api:types` + `git diff --exit-code`), Vitest, build (revisa los tipos) y `npm audit` |
 | `gateway / Docker image` | Construye `frontend/Dockerfile` y lo revisa con Trivy, usando `infra/trivy/gateway.trivyignore` |
 
-El job de auth también revisa que `frontend/src/api/auth.openapi.json` coincida con la API: así un cambio en auth llega a los tipos del frontend.
+Los jobs de auth y de core también revisan que `frontend/src/api/auth.openapi.json` y `frontend/src/api/core.openapi.json` coincidan con sus APIs (paso *OpenAPI for the frontend is up to date*, desde el 08/12 también en core): así un cambio en la API llega a los tipos del frontend.
 
 **Hay que agregarlos al ruleset** `proteger-main` (GitHub → Settings → Rules) para que sean obligatorios: un job nuevo corre, pero no bloquea la fusión hasta que se registra allí.
 
