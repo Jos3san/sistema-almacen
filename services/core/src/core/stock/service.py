@@ -148,7 +148,7 @@ def create_receipt(session: Session, user: TokenClaims, data: ReceiptCreate) -> 
                 raise BusinessRuleError(
                     f"Presentation {line.presentation_id} does not exist or is inactive"
                 )
-            base = line.quantity * presentation.factor
+            base = catalog.base_units(line.quantity, presentation.factor)
             receipt.lines.append(
                 ReceiptLine(
                     product_id=presentation.product_id,

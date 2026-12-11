@@ -396,6 +396,69 @@ def test_open_box_charges_the_smaller_presentation(client, owner, seller, world,
     assert_reservations_match(app_engine, client, owner, world)
 
 
+def test_closing_shortages_uses_the_prices_agreed_in_the_order(client, owner, seller, world):
+    """30 units at the tier of 24 (0.80); only 10 arrive and the owner raised the prices
+    meanwhile. Closing charges the 10 with the order's own tiers (1.00), not today's
+    (docs/03 rule 6: prices are frozen in the order)."""
+    receive(client, owner, world, [("unit", 10)])
+    created = order(client, seller, world, [("unit", 30)]).json()
+    assert line_of(created, world["unit"])["unit_price"] == "0.80"
+    _prices(client, owner, world["unit"], [(1, "2.00"), (24, "1.50")])
+
+    closed = client.post(
+        f"/v1/orders/{created['id']}/close-shortages", json={}, headers=seller
+    ).json()
+
+    line = line_of(closed, world["unit"])
+    assert (line["unit_price"], line["amount"], closed["total"]) == ("1.00", "10.00", "10.00")
+
+
+def test_a_presentation_no_longer_sold_can_only_go_down(client, owner, seller, world):
+    """The dozen is deactivated after the order: its line can go down (frozen price),
+    never up (422)."""
+    receive(client, owner, world, [("dozen", 3)])
+    created = order(client, seller, world, [("dozen", 3)]).json()
+    line_id = line_of(created, world["dozen"])["id"]
+    client.patch(f"/v1/presentations/{world['dozen']}", json={"active": False}, headers=owner)
+    url = f"/v1/orders/{created['id']}/lines/{line_id}"
+
+    lower = client.patch(url, json={"quantity": 2}, headers=seller)
+    higher = client.patch(url, json={"quantity": 3}, headers=seller)
+
+    assert lower.status_code == 200
+    line = line_of(lower.json(), world["dozen"])
+    assert (line["quantity"], line["unit_price"], line["reserved_quantity"]) == (2, "30.00", 24)
+    assert higher.status_code == 422
+
+
+def test_absurd_quantities_are_refused_not_a_server_error(client, owner, seller, world):
+    """quantity x factor beyond 10 million units in one line is a typo: 422, never 500
+    (the database column would overflow)."""
+    pallet = client.post(
+        f"/v1/products/{world['pencil']}/presentations",
+        json={"name": "CONTENEDOR", "factor": 100_000},
+        headers=owner,
+    ).json()
+    pallet_id = next(p["id"] for p in pallet["presentations"] if p["factor"] == 100_000)
+    _prices(client, owner, pallet_id, [(1, "50000.00")])
+    world = {**world, "pallet": pallet_id}
+
+    too_many = order(client, seller, world, [("pallet", 101)])
+    received = client.post(
+        "/v1/receipts",
+        json={
+            "location_id": world["store"],
+            "supplier_id": world["supplier"],
+            "document_number": "F001-9",
+            "lines": [{"presentation_id": pallet_id, "quantity": 101}],
+        },
+        headers=owner,
+    )
+
+    assert too_many.status_code == 422
+    assert received.status_code == 422
+
+
 def test_open_box_does_not_sell_loose_what_fits_no_presentation(client, owner, seller, world):
     """23 notebooks for a box of 50; the notebook is not sold by the unit: 2 packs are
     charged and the 3 loose ones go back to the stock."""

@@ -56,6 +56,12 @@ jobs:
       - name: Run tests (pytest)
         run: uv run pytest -v
 
+      # The frontend's TypeScript types come from this file (DT-7): it must match the API.
+      - name: OpenAPI for the frontend is up to date
+        run: |
+          uv run python -m core.openapi > ../../frontend/src/api/core.openapi.json
+          git diff --exit-code ../../frontend/src/api/core.openapi.json
+
       # Known vulnerabilities (CVE) in the exact versions of uv.lock (docs/06 D1.10).
       # --no-emit-local leaves out libs/security itself (it has no published hash);
       # its own dependencies, such as PyJWT, are still audited.

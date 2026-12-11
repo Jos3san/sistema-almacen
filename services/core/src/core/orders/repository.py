@@ -49,6 +49,21 @@ def lock(session: Session, order_id: int) -> Order | None:
     return order
 
 
+def lock_order_only(session: Session, order_id: int) -> Order | None:
+    """Lock only the order's row, not its lines (for a payment, which touches no stock).
+
+    Its lines stay unlocked: rule 11 lets only who holds a product's balance lock
+    the lines of that product. The row lock is enough to wait for a cancellation,
+    which locks the same row.
+    """
+    return session.scalar(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 def lock_waiting_lines(session: Session, product_id: int, location_id: int) -> list[OrderLine]:
     """Lines waiting for this product in this location, OLDEST order first (rule 4).
 

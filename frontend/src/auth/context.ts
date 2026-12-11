@@ -13,6 +13,8 @@ interface SessionContextValue {
   /** Throws SessionError with a message for the screen. */
   signIn: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  /** Renew the session now; returns the new access token, or null if it ended. */
+  renewToken: () => Promise<string | null>
 }
 
 export const SessionContext = createContext<SessionContextValue | null>(null)

@@ -1,0 +1,87 @@
+/**
+ * A minimal router for the few screens of the app, without a library.
+ *
+ * Each screen has its own address (/pedidos/12), so the phone's back button,
+ * reloading and sharing a link work. The gateway answers index.html for any
+ * of these paths (SPA fallback, docs/codigo/frontend.md).
+ */
+import { useEffect, useState } from 'react'
+
+export type Route =
+  | { name: 'home' }
+  | { name: 'stock' }
+  | { name: 'orders' }
+  | { name: 'newOrder' }
+  | { name: 'order'; id: number }
+  | { name: 'notFound' }
+
+/** Turn an address into a screen. */
+export function matchRoute(path: string): Route {
+  const clean = path.replace(/\/+$/, '') || '/'
+  if (clean === '/') return { name: 'home' }
+  if (clean === '/stock') return { name: 'stock' }
+  if (clean === '/pedidos') return { name: 'orders' }
+  if (clean === '/pedidos/nuevo') return { name: 'newOrder' }
+  const order = /^\/pedidos\/(\d+)$/.exec(clean)
+  if (order) return { name: 'order', id: Number(order[1]) }
+  return { name: 'notFound' }
+}
+
+/** A screen with unsaved work asks before leaving it (see useLeaveGuard). */
+let leaveGuard: { path: string; message: string } | null = null
+
+/** True if there is nothing to lose, or the person accepts losing it. */
+function mayLeave(): boolean {
+  if (!leaveGuard) return true
+  if (!window.confirm(leaveGuard.message)) return false
+  leaveGuard = null
+  return true
+}
+
+/**
+ * Go to another screen, adding it to the browser's history.
+ * force skips the leave guard (for example, after the work was saved).
+ */
+export function navigate(path: string, options: { force?: boolean } = {}) {
+  if (!options.force && !mayLeave()) return
+  leaveGuard = null
+  window.history.pushState(null, '', path)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+/** The current screen; changes with navigate() and with the back button. */
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => matchRoute(window.location.pathname))
+  useEffect(() => {
+    const onChange = () => {
+      // The phone's back button already changed the address: if the person wants to
+      // stay, put the screen's address back.
+      if (leaveGuard && window.location.pathname !== leaveGuard.path && !mayLeave()) {
+        window.history.pushState(null, '', leaveGuard.path)
+        return
+      }
+      setRoute(matchRoute(window.location.pathname))
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('popstate', onChange)
+    return () => window.removeEventListener('popstate', onChange)
+  }, [])
+  return route
+}
+
+/**
+ * While message is not null, leaving this screen asks first: the back button of the
+ * screen and of the phone, and closing or reloading the page.
+ */
+export function useLeaveGuard(message: string | null) {
+  useEffect(() => {
+    if (message === null) return
+    leaveGuard = { path: window.location.pathname, message }
+    const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => {
+      leaveGuard = null
+      window.removeEventListener('beforeunload', onBeforeUnload)
+    }
+  }, [message])
+}

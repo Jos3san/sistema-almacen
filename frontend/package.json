@@ -10,7 +10,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "api:types": "npx --yes openapi-typescript@7.13.0 src/api/auth.openapi.json -o src/api/auth.d.ts",
+    "api:types": "npx --yes openapi-typescript@7.13.0 src/api/auth.openapi.json -o src/api/auth.d.ts && npx --yes openapi-typescript@7.13.0 src/api/core.openapi.json -o src/api/core.d.ts",
     "preview": "vite preview"
   },
   "dependencies": {

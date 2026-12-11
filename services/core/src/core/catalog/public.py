@@ -22,6 +22,7 @@ from core.catalog.models import (
     Product,
     Supplier,
 )
+from core.errors import BusinessRuleError
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,30 @@ class PresentationInfo:
 
     def price_for(self, quantity: int) -> Decimal:
         """Price of the tier with the largest min_quantity <= quantity (docs/03 rule 6)."""
-        return [price for min_quantity, price in self.tiers if min_quantity <= quantity][-1]
+        return price_in(self.tiers, quantity)
+
+
+def price_in(tiers: Iterable[tuple[int, Decimal]], quantity: int) -> Decimal:
+    """Price of the tier with the largest min_quantity <= quantity; tiers smallest first.
+
+    Also used with the tiers an order line froze (docs/03 rule 6).
+    """
+    return [price for min_quantity, price in tiers if min_quantity <= quantity][-1]
+
+
+# The most base units one line of a document may move. Far above any real order of a
+# bookstore, and far below the ~2,100 million an INTEGER column holds (no error 500).
+MAX_LINE_UNITS = 10_000_000
+
+
+def base_units(quantity: int, factor: int) -> int:
+    """quantity x factor in base units, refusing absurd amounts (usually a typo)."""
+    units = quantity * factor
+    if units > MAX_LINE_UNITS:
+        raise BusinessRuleError(
+            f"{quantity} x {factor} = {units} units in one line: the most is {MAX_LINE_UNITS}"
+        )
+    return units
 
 
 @dataclass(frozen=True)

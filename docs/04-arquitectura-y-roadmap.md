@@ -11,7 +11,7 @@
 | Curva para principiante | Alta | Baja |
 | Encaje Cloud/MLOps | Medio | Alto |
 
-Frontend: React + TypeScript (Vite), Tailwind, TanStack Query, React Hook Form + Zod. Celular para vendedores y repartidores, escritorio para dueño y almacén. **Se construye junto con cada capa**, no al final.
+Frontend: React + TypeScript (Vite), Tailwind. TanStack Query, React Hook Form y Zod quedan para cuando hagan falta (DT-10, 08/12). Celular para vendedores y repartidores, escritorio para dueño y almacén. **Se construye junto con cada capa**, no al final.
 
 ## Microservicios
 Objetivo: si un servicio falla, tomar pedidos y consultar stock sigue funcionando (RNF-10).

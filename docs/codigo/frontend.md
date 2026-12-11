@@ -2,7 +2,7 @@
 
 Explicación en español de la aplicación web (T-13, HU-06; docs/06 D1.2 y D1.3). Se actualiza **en el mismo Pull Request** que cambia `frontend/`.
 
-Última actualización: 07/12/2026 · Semana 5 (base del frontend y pantalla de inicio de sesión).
+Última actualización: 08/12/2026 · Semana 6 (pantallas del celular: stock, nuevo pedido, lista y detalle con la nota de venta; arreglos de la revisión del 08/12).
 
 ## Qué es
 La página que usan el dueño, los vendedores y los repartidores, primero en el celular. Es una **SPA** (*single page application*): el navegador descarga una sola vez el HTML, el JavaScript y el CSS, y después solo habla con la API.
@@ -13,7 +13,7 @@ La página que usan el dueño, los vendedores y los repartidores, primero en el 
 | **TypeScript** | JavaScript con tipos: muchos errores aparecen al compilar, no en el celular de un vendedor |
 | **Vite** | Servidor de desarrollo con recarga instantánea y el *build* de producción (archivos minificados) |
 | **Tailwind** | Estilos con clases cortas (`rounded-lg`, `p-4`) en el mismo componente |
-| **openapi-fetch** + tipos generados | Llamadas a la API con los tipos de auth (DT-7, ver abajo) |
+| **openapi-fetch** + tipos generados | Llamadas a la API con los tipos de auth y de core (DT-7, ver abajo) |
 | **oxlint** | Revisa el código (equivale a ESLint, mucho más rápido; es lo que trae hoy la plantilla oficial de Vite) |
 | **Prettier** | Formato automático (como `ruff format`) |
 | **Vitest** | Tests (como pytest) |
@@ -28,20 +28,37 @@ frontend/
 ├── index.html          la única página HTML
 └── src/
     ├── main.tsx        arranca React dentro de <SessionProvider>
-    ├── App.tsx         elige la pantalla: cargando, iniciar sesión o inicio
+    ├── App.tsx         elige la pantalla: cargando, iniciar sesión o la de la dirección actual
+    ├── router.ts       el router mínimo (direcciones → pantallas) y el aviso al salir de un borrador
     ├── index.css       carga Tailwind
     ├── api/
-    │   ├── auth.openapi.json  descripción de la API de auth (la genera auth, no se edita)
-    │   └── auth.d.ts          tipos TypeScript generados desde ese JSON (no se edita)
+    │   ├── auth.openapi.json · auth.d.ts   API de auth y sus tipos generados (no se editan)
+    │   ├── core.openapi.json · core.d.ts   API de core y sus tipos generados (no se editan)
+    │   ├── coreClient.ts   cliente de core: token, renovación ante un 401 y mensajes en español
+    │   └── useCore.ts      hooks useCore() (el cliente) y useCan() (¿tiene este permiso?)
     ├── auth/
     │   ├── session.ts          la lógica de la sesión, sin React (se prueba sola)
-    │   ├── session.test.ts     8 tests de esa lógica
     │   ├── context.ts          el estado de la sesión y el hook useSession()
     │   └── SessionProvider.tsx mantiene viva la sesión y la comparte con las pantallas
+    ├── components/
+    │   ├── Screen.tsx          marco de cada pantalla (encabezado con "volver"), tarjeta, error y estilos
+    │   ├── CustomerPicker.tsx  buscar el cliente o crearlo ahí mismo
+    │   └── ProductPicker.tsx   buscar un producto para agregarlo al pedido
+    ├── lib/
+    │   ├── orders.ts       reglas de la vista previa del pedido: escala de precio, reserva, montos
+    │   ├── useLoad.ts      cargar datos de una pantalla (ver abajo)
+    │   ├── useDebounced.ts esperar a que la persona deje de escribir antes de buscar
+    │   ├── forms.ts        Enter en un campo no envía el formulario
+    │   └── uuid.ts         la Idempotency-Key del pedido
     └── pages/
-        ├── LoginPage.tsx  iniciar sesión (HU-06)
-        └── HomePage.tsx   nombre del usuario y "Cerrar sesión"
+        ├── LoginPage.tsx     iniciar sesión (HU-06)
+        ├── HomePage.tsx      menú según los permisos del usuario
+        ├── StockPage.tsx     consultar stock (UC-10)
+        ├── NewOrderPage.tsx  crear pedido (UC-16)
+        ├── OrdersPage.tsx    lista de pedidos (UC-18)
+        └── OrderPage.tsx     detalle: líneas, pagos, cerrar faltantes, anular y nota de venta
 ```
+Los tests están junto a lo que prueban (`*.test.ts`): 52 en total.
 
 ## Cómo funciona la sesión (`auth/session.ts`)
 | Decisión | Por qué |
@@ -59,9 +76,13 @@ frontend/
 Riesgo conocido: si se corta la señal justo después de que auth rotó la cookie, el celular se queda con la cookie vieja y el siguiente `/refresh` cierra la sesión. El usuario vuelve a entrar; no se pierde nada.
 
 ## Tipos generados desde la API (DT-7)
-1. auth describe su API: `uv run python -m auth.openapi` (en `services/auth`) escribe `src/api/auth.openapi.json`.
-2. `npm run api:types` convierte ese JSON en tipos TypeScript (`auth.d.ts`).
-3. `session.ts` usa esos tipos: si auth cambia un campo, **el frontend no compila**.
+1. Cada servicio describe su API: `uv run python -m auth.openapi` (en `services/auth`) y `uv run python -m core.openapi` (en `services/core`) escriben `src/api/auth.openapi.json` y `src/api/core.openapi.json`.
+2. `npm run api:types` convierte esos JSON en tipos TypeScript (`auth.d.ts`, `core.d.ts`).
+3. `session.ts` y `coreClient.ts` usan esos tipos: si un servicio cambia un campo, **el frontend no compila**.
+
+Ojo con los nombres: el cliente se llama `coreClient.ts` y no `core.ts`, porque `import ... from './core'` buscaría primero `core.ts` y nunca llegaría a los tipos de `core.d.ts`.
+
+`GET /v1/products/{id}` no tiene tipo en el OpenAPI (oculta el costo según el permiso, así que devuelve un diccionario); las pantallas lo tratan como `ProductOut`.
 
 La CI revisa que los dos archivos estén al día: si alguien cambia la API y no los regenera, el PR falla.
 
@@ -69,7 +90,30 @@ La CI revisa que los dos archivos estén al día: si alguien cambia la API y no 
 
 ## Pantallas
 - **Iniciar sesión**: usable a 360 px de ancho (se probó así). Teclado de correo en el celular (`inputMode="email"`), el administrador de contraseñas la reconoce (`autoComplete`), botón **Ver** para revisar la contraseña, el botón se desactiva mientras envía.
-- **Inicio**: nombre del usuario y **Cerrar sesión**. Las opciones de cada perfil llegan con pedidos y despachos.
+- **Inicio**: un menú con lo que el usuario puede hacer según sus permisos (`order.create` → Nuevo pedido; `order.read` → Pedidos; `stock.read` → Consultar stock) y **Cerrar sesión**.
+- **Consultar stock** (`/stock`): busca por nombre (sin importar tildes), SKU o código, y muestra por ubicación el **disponible** en grande, el físico, lo reservado, la equivalencia (ej. 3 cajas + 5 unidades) y el aviso de stock bajo.
+- **Nuevo pedido** (`/pedidos/nuevo`): cliente (buscar o crear), ubicación, entrega, productos y notas. Cada línea muestra el precio de la escala, su importe y **cuánto se reservaría y cuánto quedaría por conseguir** con el stock de esa ubicación. Es solo una vista previa: core recalcula todo al guardar.
+- **Pedidos** (`/pedidos`): de a 30, del más nuevo al más antiguo, con filtros por número y estado.
+- **Detalle** (`/pedidos/12`): líneas con lo reservado, lo despachado, lo cerrado y lo por conseguir; total, pagado y por cobrar; registrar un pago; cerrar lo que falta; anular; y la nota de venta.
+
+Todas se probaron en el navegador a 360 px con un usuario y datos ficticios (08/12).
+
+### Decisiones de las pantallas
+| Decisión | Por qué |
+| --- | --- |
+| Router propio de ~80 líneas (`router.ts`) en vez de una librería | Son 6 pantallas. Cada una tiene su dirección, así funcionan el botón "atrás" del celular, recargar y compartir un enlace |
+| **Sin TanStack Query, React Hook Form ni Zod** (docs/04 los proponía) | Con 6 pantallas y formularios cortos, `useLoad` (≈50 líneas) y `useState` alcanzan, y hay menos que aprender y mantener (KISS/YAGNI). Disparador para sumarlos: cuando haya caché compartida entre pantallas o formularios largos con muchas validaciones (semana 7 o después) |
+| `useLoad(clave, cargar)` | Guarda cada respuesta con la clave que la pidió: si la persona escribe otra cosa antes de que llegue, la respuesta vieja se ignora. El estado cambia solo cuando llega la respuesta (no dentro del efecto), como pide el lint de React |
+| Enter no envía el formulario del pedido (`blockEnterSubmit`) | En el celular, la tecla "Ir" en el buscador de productos **confirmaba el pedido** a medias. Ahora solo lo confirma el botón |
+| Aviso al salir de un borrador (`useLeaveGuard`) | Un pedido a medio escribir no se pierde por tocar "volver" (el de la pantalla o el del celular) o recargar sin querer. Después de guardar, `navigate(..., { force: true })` no pregunta |
+| Una presentación por línea | Core acepta cada presentación una sola vez por pedido. Al agregar el mismo producto otra vez se elige la siguiente presentación libre, y las ya usadas aparecen deshabilitadas |
+| Si al confirmar **no llega la respuesta** (sin señal, servidor caído), el formulario se bloquea | El pedido pudo guardarse. Reintentar lo envía **igual y con la misma clave**: no se duplica. Si se pudiera editar y reenviar con la misma clave, core devolvería el pedido original y los cambios se perderían sin aviso. Para cambiarlo, primero se revisa en "Pedidos" |
+| La nota de venta en **dos toques**: "Nota de venta (PDF)" y luego "Compartir" o "Descargar" | El PDF se pide con el token (no es un enlace público). El iPhone solo deja compartir **justo después de un toque**, no después de esperar una descarga: por eso compartir es un segundo toque. Si el celular no puede compartir archivos, queda "Descargar" |
+| El pago no se borra si falla | Así la persona corrige o reintenta sin volver a escribirlo |
+| "Solo mis pedidos" se recuerda en el celular (`localStorage`) | La primera vez viene marcado para quien crea pedidos (vendedor, dueño) y desmarcado para el almacén, que si no vería la lista vacía; el dueño lo desmarca una vez. Es lo **único** que se guarda en el navegador (un sí/no); el token sigue solo en memoria |
+| Si una llamada a core responde 401, se renueva la sesión y se reintenta **una vez** | Un celular que durmió más de 15 minutos tiene el token vencido; antes la pantalla decía "Tu sesión terminó" aunque la sesión seguía. `coreClient` guarda una copia de cada petición (el cuerpo solo se puede leer una vez) para reenviarla con el token nuevo. Si la sesión de verdad terminó, vuelve a la pantalla de inicio de sesión |
+
+**Riesgo conocido (pagos):** un pago no lleva clave de idempotencia. Si se corta la señal al registrarlo, la pantalla avisa "No hay conexión" pero el pago pudo guardarse, y reintentar lo registraría dos veces. Mientras tanto: después del error la pantalla vuelve a cargar los pagos del pedido, así que hay que revisar si el pago ya aparece antes de reintentar; un pago repetido lo corrige el dueño con un pago negativo. Está en docs/10 (DT-9).
 
 ## En producción: el gateway sirve el frontend
 `frontend/Dockerfile` tiene dos etapas: Node compila (`npm ci` + `npm run build`) y la imagen final es **solo Caddy con los archivos** de `dist/`. Node no viaja a producción.
@@ -90,6 +134,6 @@ La CI revisa que los dos archivos estén al día: si alguien cambia la API y no 
 | `npm test` | Tests |
 | `npm run lint` · `npm run format` | Revisión y formato |
 | `npm run build` | Revisa los tipos y genera `dist/` |
-| `npm run api:types` | Regenera los tipos después de cambiar la API de auth |
+| `npm run api:types` | Regenera los tipos después de cambiar la API de auth o de core |
 
 **Rutina antes de cada commit:** `npm run format` → `npm run lint` → `npm test` → `npm run build`.

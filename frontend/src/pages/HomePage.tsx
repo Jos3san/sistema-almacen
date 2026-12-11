@@ -1,26 +1,48 @@
-/** First screen after signing in (HU-06): who is in, and how to leave. */
+/** First screen after signing in: the options this user's permissions allow (HU-06). */
+import { useCan } from '../api/useCore'
 import type { User } from '../auth/session'
 import { useSession } from '../auth/context'
+import { Screen, secondaryButtonClass } from '../components/Screen'
+import { navigate } from '../router'
+
+const OPTIONS = [
+  { permission: 'order.create', path: '/pedidos/nuevo', label: 'Nuevo pedido' },
+  { permission: 'order.read', path: '/pedidos', label: 'Pedidos' },
+  { permission: 'stock.read', path: '/stock', label: 'Consultar stock' },
+]
 
 export function HomePage({ user }: { user: User }) {
   const { signOut } = useSession()
+  const can = useCan()
+  const options = OPTIONS.filter((option) => can(option.permission))
 
   return (
-    <div className="min-h-dvh bg-slate-100">
-      <header className="flex items-center justify-between gap-3 bg-white px-4 py-3 shadow-sm">
-        <span className="truncate font-medium text-slate-900">{user.name}</span>
-        <button
-          type="button"
-          onClick={() => void signOut()}
-          className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700"
-        >
-          Cerrar sesión
+    <Screen
+      title={user.name}
+      actions={
+        <button type="button" onClick={() => void signOut()} className={secondaryButtonClass}>
+          Salir
         </button>
-      </header>
-      <main className="space-y-2 p-4">
-        <h1 className="text-xl font-semibold text-slate-900">Hola, {user.name}</h1>
-        <p className="text-slate-700">Aquí aparecerán tus opciones según tus permisos.</p>
-      </main>
-    </div>
+      }
+    >
+      <nav className="grid gap-3">
+        {options.map((option) => (
+          <button
+            key={option.path}
+            type="button"
+            onClick={() => navigate(option.path)}
+            className="rounded-xl bg-white p-5 text-left text-lg font-medium text-slate-900 shadow-sm"
+          >
+            {option.label}
+          </button>
+        ))}
+        {options.length === 0 && (
+          <p className="text-slate-700">
+            Tu usuario todavía no tiene opciones en esta versión. Pídele al dueño que revise tus
+            permisos.
+          </p>
+        )}
+      </nav>
+    </Screen>
   )
 }
