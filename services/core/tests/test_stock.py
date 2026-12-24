@@ -103,6 +103,38 @@ def test_stock_endpoints_need_their_permissions(client, as_user, world):
     assert client.post("/v1/adjustments/1/approve", headers=as_user(WAREHOUSE)).status_code == 403
 
 
+# ---------- deactivating something that has stock ----------
+
+
+def test_a_product_or_location_with_stock_cannot_be_deactivated(client, owner, world):
+    """Its units would become invisible: 422 until they are gone, then it works."""
+    receive(client, owner, world, "store", [("unit", 5)])
+    product = f"/v1/products/{world['product']}"
+    store = f"/v1/locations/{world['store']}"
+    off = {"active": False}
+
+    assert client.patch(product, json=off, headers=owner).status_code == 422
+    assert client.patch(store, json=off, headers=owner).status_code == 422
+    # Everything else can still change, and an empty location can be closed.
+    assert client.patch(store, json={"address": "Av. 1"}, headers=owner).status_code == 200
+    warehouse = f"/v1/locations/{world['warehouse']}"
+    assert client.patch(warehouse, json=off, headers=owner).status_code == 200
+    client.patch(warehouse, json={"active": True}, headers=owner)
+
+    transfer = client.post(
+        "/v1/transfers",
+        json={
+            "from_location_id": world["store"],
+            "to_location_id": world["warehouse"],
+            "lines": [{"product_id": world["product"], "quantity": 5}],
+        },
+        headers=owner,
+    )
+    assert transfer.status_code == 201, transfer.text
+    assert client.patch(store, json=off, headers=owner).status_code == 200
+    assert client.patch(product, json=off, headers=owner).status_code == 422
+
+
 # ---------- receipts ----------
 
 

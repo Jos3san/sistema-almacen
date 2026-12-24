@@ -22,6 +22,7 @@ from core.catalog.schemas import (
     LocationOut,
     LocationUpdate,
     MinimumStockIn,
+    MinimumStockOut,
     NamedCreate,
     NamedOut,
     NamedUpdate,
@@ -58,6 +59,7 @@ _ERRORS = {
     403: {"description": "Missing permission"},
 }
 _PRODUCT = {200: {"model": ProductOut}, **_ERRORS}
+_PRODUCT_CREATED = {201: {"model": ProductOut}, **_ERRORS}
 
 
 def product_out(product: Product, user: TokenClaims) -> dict[str, Any]:
@@ -167,7 +169,7 @@ def get_product(product_id: int, user: StockReader, session: DbSession) -> dict[
     return product_out(product, user)
 
 
-@router.post("/products", status_code=status.HTTP_201_CREATED, responses=_PRODUCT)
+@router.post("/products", status_code=status.HTTP_201_CREATED, responses=_PRODUCT_CREATED)
 def create_product(body: ProductCreate, user: CatalogManager, session: DbSession) -> dict[str, Any]:
     """Create a product; its base presentation (factor 1) is created with it.
 
@@ -189,7 +191,7 @@ def update_product(
 @router.post(
     "/products/{product_id}/presentations",
     status_code=status.HTTP_201_CREATED,
-    responses=_PRODUCT,
+    responses=_PRODUCT_CREATED,
 )
 def add_presentation(
     product_id: int, body: PresentationCreate, user: CatalogManager, session: DbSession
@@ -214,6 +216,14 @@ def replace_price_tiers(
     return product_out(
         service.replace_price_tiers(session, user, presentation_id, body.tiers), user
     )
+
+
+@router.get("/products/{product_id}/minimum-stock", responses=_ERRORS)
+def list_minimum_stock(
+    product_id: int, _: StockReader, session: DbSession
+) -> list[MinimumStockOut]:
+    """The alert thresholds of a product. A location without one is not in the list."""
+    return repo.minimums_of(session, product_id)
 
 
 @router.put(

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from core.audit import service as audit
 from core.catalog import repository as repo
+from core.catalog.hooks import stock_reader
 from core.catalog.models import (
     Brand,
     Category,
@@ -147,7 +148,7 @@ def create_location(session: Session, user: TokenClaims, data: LocationCreate) -
 def update_location(
     session: Session, user: TokenClaims, location_id: int, data: LocationUpdate
 ) -> Location:
-    """Rename, change the address or (de)activate a location."""
+    """Rename, change the address or (de)activate a location (never one with stock)."""
     changes = _changes(data, required={"name", "active"})
     with _transaction(session):
         location = session.get(Location, location_id)
@@ -155,6 +156,12 @@ def update_location(
             raise NotFoundError("The location does not exist")
         if "name" in changes and repo.name_taken(session, Location, changes["name"], location_id):
             raise ConflictError("A location with that name already exists")
+        if (
+            location.active
+            and changes.get("active") is False
+            and stock_reader().location_has_stock(session, location_id)
+        ):
+            raise BusinessRuleError("The location still has stock: transfer it first")
         before = _snapshot(location, _LOCATION_FIELDS)
         for name, value in changes.items():
             setattr(location, name, value)
@@ -213,7 +220,10 @@ def create_product(session: Session, user: TokenClaims, data: ProductCreate) -> 
 def update_product(
     session: Session, user: TokenClaims, product_id: int, data: ProductUpdate
 ) -> Product:
-    """Change a product's data, cost or status (SKU and base unit never change)."""
+    """Change a product's data, cost or status (SKU and base unit never change).
+
+    A product with stock cannot be deactivated: its units would become invisible.
+    """
     changes = _changes(data, required={"name", "category_id", "active"})
     with _transaction(session):
         product = session.get(Product, product_id)
@@ -224,6 +234,12 @@ def update_product(
         ):
             raise ConflictError("That barcode is already used")
         _check_references(session, changes.get("category_id"), changes.get("brand_id"))
+        if (
+            product.active
+            and changes.get("active") is False
+            and stock_reader().product_has_stock(session, product_id)
+        ):
+            raise BusinessRuleError("The product still has stock: bring it to zero first")
         before = _snapshot(product, _PRODUCT_FIELDS)
         for name, value in changes.items():
             setattr(product, name, value)

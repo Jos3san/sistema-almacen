@@ -62,6 +62,27 @@ describe('useLeaveGuard', () => {
     expect(container.textContent).toBe('newOrder')
   })
 
+  it('still asks when one of two forms was saved, and asks only once', () => {
+    function TwoForms({ first }: { first: boolean }) {
+      return (
+        <>
+          <Draft dirty={first} />
+          <Draft dirty />
+        </>
+      )
+    }
+    act(() => root.render(<TwoForms first />))
+    act(() => root.render(<TwoForms first={false} />))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    act(() => navigate('/'))
+    expect(window.location.pathname).toBe('/pedidos/nuevo')
+    act(() => root.render(<TwoForms first />))
+    confirm.mockClear().mockReturnValue(true)
+    act(() => navigate('/'))
+    expect(window.location.pathname).toBe('/')
+    expect(confirm).toHaveBeenCalledOnce()
+  })
+
   it('does not ask without unsaved work, nor when forced after saving', () => {
     const confirm = vi.spyOn(window, 'confirm')
     show(false)

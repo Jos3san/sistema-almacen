@@ -49,7 +49,8 @@ frontend/
     │   ├── PaymentForm.tsx     registrar un pago (en el pedido y en la entrega)
     │   ├── CourierSelect.tsx · ReceiptFields.tsx   repartidor y comprobante
     │   ├── Pager.tsx           botones de página de una lista larga
-    │   ├── Directory.tsx       lista con buscador, páginas e inactivos (clientes y proveedores)
+    │   ├── Directory.tsx       lista con buscador, filtro, páginas e inactivos (clientes, proveedores, productos)
+    │   ├── Presentations.tsx · PriceTiers.tsx · MinimumStock.tsx   presentaciones, precios y mínimos de un producto
     │   ├── CustomerFields.tsx  los datos de un cliente (en su ficha y dentro de un pedido)
     │   ├── AccessFields.tsx    perfiles y permisos adicionales de un usuario
     │   ├── PasswordField.tsx   contraseña escrita o generada
@@ -61,6 +62,7 @@ frontend/
     │   ├── delivery.ts     día de Lima, grupos por urgencia y enlace a Google Maps
     │   ├── receipt.ts      boleta o factura: completa, vacía o a medias
     │   ├── people.ts       reglas de los formularios de clientes y proveedores, y enviar solo lo que cambió
+    │   ├── products.ts     reglas de los formularios de productos, presentaciones y precios
     │   ├── users.ts        reglas del formulario de usuarios (perfiles y permisos)
     │   ├── password.ts     contraseña inicial al azar
     │   ├── useLoad.ts      cargar datos de una pantalla (ver abajo)
@@ -72,13 +74,15 @@ frontend/
         ├── HomePage.tsx      resumen del día y módulos, según los permisos (RF-47)
         ├── ReadyOrdersPage.tsx · DispatchOrderPage.tsx   por despachar, y despachar un pedido
         ├── DeliveriesPage.tsx · DeliveryPage.tsx         entregas, y una entrega
+        ├── ProductsPage.tsx · ProductPage.tsx            productos, y la ficha de uno
+        ├── CategoriesPage.tsx · LocationsPage.tsx        categorías y marcas; tiendas y almacenes
         ├── ToBuyPage.tsx     faltantes de pedidos y stock bajo
         ├── StockPage.tsx     consultar stock (UC-10)
         ├── NewOrderPage.tsx  crear pedido (UC-16)
         ├── OrdersPage.tsx    lista de pedidos (UC-18)
         └── OrderPage.tsx     detalle: líneas, pagos, cerrar faltantes, anular y nota de venta
 ```
-Los tests están junto a lo que prueban (`*.test.ts`): 52 en total.
+Los tests están junto a lo que prueban (`*.test.ts`). `npm test` muestra cuántos son.
 
 ## Cómo funciona la sesión (`auth/session.ts`)
 | Decisión | Por qué |
@@ -162,6 +166,22 @@ Todas se probaron en el navegador a 360 px con un usuario y datos ficticios (08/
 | Respuestas `204` (sin contenido) | `unwrap` las acepta como éxito: así responden "desbloquear" y "cambiar contraseña" |
 
 Los formularios revisan los datos antes de enviar (DNI de 8 dígitos, RUC de 11, contraseña de 12 caracteres), pero es una ayuda: **quien decide es la API**.
+
+### Almacén, parte 1: productos y precios (23/12)
+| Dirección | Pantalla | Permiso |
+| --- | --- | --- |
+| `/productos`, `/productos/nuevo`, `/productos/12` | Buscar y filtrar por categoría; datos, presentaciones, precios y stock mínimo | `catalog.manage` (precios: `price.edit`; costo: `cost.view`) |
+| `/categorias` | Categorías y marcas | `catalog.manage` |
+| `/ubicaciones` | Tiendas y almacenes | `location.manage` |
+
+| Decisión | Por qué |
+| --- | --- |
+| En la ficha, **cada tarjeta guarda por su cuenta** | Cambiar un precio no obliga a revisar todo el producto. El aviso de "cambios sin guardar" acepta varios formularios a la vez (`leaveGuards` en `router.ts`) |
+| Al crear un producto se pasa a su ficha | Sin precio no se puede vender, y la pantalla lo avisa |
+| Los montos se revisan **como texto** (`amount`) y aceptan coma o punto | Un `float` puede cambiar los céntimos. Quien calcula es la API, con `NUMERIC` |
+| Si el precio **sube** al comprar más, avisa pero deja guardar | Casi siempre es un error de tipeo, pero lo decide el dueño |
+| SKU, unidad base y las unidades de una caja no se editan | El stock y los pedidos ya se cuentan con ellos. Si están mal: desactivar y crear otro |
+| Sin `cost.view`, el costo ni se muestra ni se envía | La API no lo devuelve; enviarlo daría 403 |
 
 ### Colores y logo (23/12)
 Los colores de la tienda están en un solo lugar, `src/index.css`: `brand` (azul: cabecera y botones), `brand-dark` (al presionar) y `accent` (amarillo: franjas y bordes). El amarillo **no se usa para texto**, porque sobre blanco no se lee. Las advertencias siguen en ámbar y los errores en rojo.

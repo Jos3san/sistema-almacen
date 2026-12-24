@@ -195,7 +195,7 @@ class ProductOut(_Out):
 class ProductPage(BaseModel):
     """One page of a product search."""
 
-    items: list[dict]
+    items: list[ProductOut]
     total: int
 
 
@@ -203,6 +203,13 @@ class MinimumStockIn(_In):
     """Alert threshold in base units (0 means no alert)."""
 
     quantity: int = Field(ge=0, le=10_000_000)
+
+
+class MinimumStockOut(_Out):
+    """The alert threshold of a product in a location."""
+
+    location_id: int
+    quantity: int
 
 
 # ---------- customers ----------

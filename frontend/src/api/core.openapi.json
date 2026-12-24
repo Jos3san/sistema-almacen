@@ -672,20 +672,11 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Create Product V1 Products Post"
-                }
-              }
-            }
-          },
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
+                  "title": "Response Create Product V1 Products Post",
                   "$ref": "#/components/schemas/ProductOut"
                 }
               }
-            },
-            "description": "OK"
+            }
           },
           "401": {
             "description": "Missing or invalid token"
@@ -873,20 +864,11 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Add Presentation V1 Products  Product Id  Presentations Post"
-                }
-              }
-            }
-          },
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
+                  "title": "Response Add Presentation V1 Products  Product Id  Presentations Post",
                   "$ref": "#/components/schemas/ProductOut"
                 }
               }
-            },
-            "description": "OK"
+            }
           },
           "401": {
             "description": "Missing or invalid token"
@@ -1018,6 +1000,64 @@
                   "additionalProperties": true,
                   "title": "Response Replace Price Tiers V1 Presentations  Presentation Id  Price Tiers Put",
                   "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}/minimum-stock": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "List Minimum Stock",
+        "description": "The alert thresholds of a product. A location without one is not in the list.",
+        "operationId": "list_minimum_stock_v1_products__product_id__minimum_stock_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MinimumStockOut"
+                  },
+                  "title": "Response List Minimum Stock V1 Products  Product Id  Minimum Stock Get"
                 }
               }
             }
@@ -5379,6 +5419,25 @@
         "title": "MinimumStockIn",
         "description": "Alert threshold in base units (0 means no alert)."
       },
+      "MinimumStockOut": {
+        "properties": {
+          "location_id": {
+            "type": "integer",
+            "title": "Location Id"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "location_id",
+          "quantity"
+        ],
+        "title": "MinimumStockOut",
+        "description": "The alert threshold of a product in a location."
+      },
       "MovementOut": {
         "properties": {
           "id": {
@@ -6622,8 +6681,7 @@
         "properties": {
           "items": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/ProductOut"
             },
             "type": "array",
             "title": "Items"

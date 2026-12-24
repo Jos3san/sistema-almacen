@@ -1,17 +1,21 @@
 /** Chooses the screen from the session and the address: loading, sign in, or the app. */
 import { useSession } from './auth/context'
 import { Screen } from './components/Screen'
+import { CategoriesPage } from './pages/CategoriesPage'
 import { CustomerPage } from './pages/CustomerPage'
 import { CustomersPage } from './pages/CustomersPage'
 import { DeliveriesPage } from './pages/DeliveriesPage'
 import { DeliveryPage } from './pages/DeliveryPage'
 import { DispatchOrderPage } from './pages/DispatchOrderPage'
 import { HomePage } from './pages/HomePage'
+import { LocationsPage } from './pages/LocationsPage'
 import { LoginPage } from './pages/LoginPage'
 import { MyPasswordPage } from './pages/MyPasswordPage'
 import { NewOrderPage } from './pages/NewOrderPage'
 import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
+import { ProductPage } from './pages/ProductPage'
+import { ProductsPage } from './pages/ProductsPage'
 import { ReadyOrdersPage } from './pages/ReadyOrdersPage'
 import { StockPage } from './pages/StockPage'
 import { SupplierPage } from './pages/SupplierPage'
@@ -59,6 +63,14 @@ export default function App() {
       return <SuppliersPage />
     case 'supplier':
       return <SupplierPage key={route.id} id={route.id} />
+    case 'products':
+      return <ProductsPage />
+    case 'product':
+      return <ProductPage key={route.id} id={route.id} />
+    case 'categories':
+      return <CategoriesPage />
+    case 'locations':
+      return <LocationsPage />
     case 'users':
       return <UsersPage />
     case 'user':

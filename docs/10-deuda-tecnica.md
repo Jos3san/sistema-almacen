@@ -19,6 +19,7 @@ Origen: auditoría del 25/11/2026.
 | DT-8 | Versiones escritas dentro de comandos de la CI (`aquasec/trivy:0.76.2`, `pip-audit@2.10.1`) | Dependabot no las ve | **Cada retrospectiva**: revisarlas a mano | Recurrente |
 | DT-9 | ~~Los pagos no llevan `Idempotency-Key`~~ | **Resuelto el 23/12** con los despachos: el pago exige la clave; un reintento devuelve el mismo pago | Hecho |
 | DT-10 | Sin TanStack Query, React Hook Form ni Zod en el frontend (docs/04 los proponía) | Con 6 pantallas, `useLoad` y `useState` alcanzan; sumar librerías sería más que aprender y mantener | Caché compartida entre pantallas o formularios largos con muchas validaciones | Diferida (08/12) |
+| DT-11 | Al desactivar un producto o una ubicación se revisa solo el stock físico | Si hay un despacho en camino y el cliente rechaza algo, vuelve a un producto inactivo, que no sale en "Consultar stock". Tampoco avisa si hay pedidos esperando ese producto. No se pierde nada: al reactivarlo reaparece | Ocurre una vez, o el negocio empieza a desactivar productos seguido | Pendiente (23/12) |
 
 ## Riesgos que no son técnicos (auditoría del 25/11)
 | # | Riesgo | Acción |

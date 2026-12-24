@@ -53,6 +53,7 @@ erDiagram
 | La presentación base (factor 1) no se puede desactivar mientras el producto esté activo | Servicio |
 | Una presentación solo se puede vender si tiene precio **desde 1** (regla 6 de docs/03: siempre hay una escala que aplica) | Servicio de pedidos (semana 6); la importación lo exige |
 | El factor de una presentación **no cambia** una vez creada: los pedidos guardan su propio factor congelado, pero cambiarlo confundiría el stock mostrado. Si hay un error, se desactiva y se crea otra | Servicio |
+| Un producto o una ubicación **con stock no se puede desactivar** (422): sus unidades dejarían de verse en las pantallas | Servicio. Pregunta al stock por `catalog/hooks.py`, conectado en `main.py` (dependencia invertida) |
 | El **costo** solo se ve y se cambia con `cost.view` (regla 15, RNF-14). Sin ese permiso, la API no lo devuelve; enviarlo da 403 | API |
 | Cambios de precio y de costo, y altas o bajas de productos, quedan en `audit_log` con quién, cuándo, antes y después (RF-23) | Servicio, en la misma transacción |
 | `user_id` y `user_name` de la auditoría salen del token: core no consulta a auth (docs/06 D1.3) | Servicio |
@@ -64,6 +65,7 @@ erDiagram
 | `POST`, `PATCH` de categorías y marcas | `catalog.manage` |
 | `POST`, `PATCH /locations` | `location.manage` |
 | `GET /products` (búsqueda por nombre **sin importar mayúsculas ni tildes**, SKU o código de barras exactos; filtros por categoría y activo; paginado) y `GET /products/{id}` (con presentaciones y precios) | `stock.read` |
+| `GET /products/{id}/minimum-stock` (mínimos por ubicación; las que no tienen no aparecen) | `stock.read` |
 | `POST /products`, `PATCH /products/{id}`, presentaciones, stock mínimo | `catalog.manage` (y `cost.view` si incluye el costo) |
 | `PUT /presentations/{id}/price-tiers` (reemplaza las escalas de una presentación) | `price.edit` |
 | `POST /catalog/import` con la plantilla (`dry_run=true` solo valida y devuelve el reporte de errores por fila) | `catalog.import` |

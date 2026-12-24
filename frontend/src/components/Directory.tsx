@@ -1,4 +1,4 @@
-/** A list of people sorted by name, with search, pages and the inactive ones on request. */
+/** A list (people, products) sorted by name, with search, pages and the inactive on request. */
 import { type ReactNode, useState } from 'react'
 
 import { useDebounced } from '../lib/useDebounced'
@@ -14,12 +14,15 @@ export interface DirectoryQuery {
   all: boolean
   limit: number
   offset: number
+  /** The chosen option of the filter, if the list has one. */
+  filter?: number
 }
 
 export function Directory<T extends { id: number; active: boolean }>({
   title,
   path,
   searchLabel,
+  filter,
   load,
   children,
 }: {
@@ -27,15 +30,18 @@ export function Directory<T extends { id: number; active: boolean }>({
   /** The address of the list; each record opens at path/id and a new one at path/nuevo. */
   path: string
   searchLabel: string
+  /** An optional list to filter by (for example, the categories). */
+  filter?: { label: string; options: { id: number; name: string }[] }
   load: (query: DirectoryQuery) => Promise<{ items: T[]; total: number }>
   /** What a card shows of each record. */
   children: (item: T) => ReactNode
 }) {
   const [text, setText] = useState('')
   const [all, setAll] = useState(false)
+  const [chosen, setChosen] = useState<number | undefined>()
   const [offset, setOffset] = useState(0)
   const q = useDebounced(text.trim())
-  const query = { q: q || undefined, all, limit: PAGE, offset }
+  const query = { q: q || undefined, all, limit: PAGE, offset, filter: chosen }
   const { data, error, loading } = useLoad(JSON.stringify(query), () => load(query))
   const items = data?.items ?? []
 
@@ -65,6 +71,24 @@ export function Directory<T extends { id: number; active: boolean }>({
         maxLength={100}
         className={inputClass}
       />
+      {filter && (
+        <select
+          value={chosen ?? ''}
+          onChange={(event) => {
+            setChosen(event.target.value ? Number(event.target.value) : undefined)
+            setOffset(0)
+          }}
+          aria-label={filter.label}
+          className={inputClass}
+        >
+          <option value="">{filter.label}</option>
+          {filter.options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </select>
+      )}
       <label className="flex items-center gap-2 text-sm text-slate-700">
         <input
           type="checkbox"
@@ -80,7 +104,9 @@ export function Directory<T extends { id: number; active: boolean }>({
       {loading && <p className="text-sm text-slate-500">Cargando…</p>}
       {data && items.length === 0 && (
         <p className="text-slate-600">
-          {q ? 'Nadie coincide con la búsqueda.' : 'Todavía no hay nadie registrado.'}
+          {q || chosen
+            ? 'Nada coincide con la búsqueda.'
+            : 'Todavía no hay registros. Crea el primero con «+ Nuevo».'}
         </p>
       )}
       {items.map((item) => (

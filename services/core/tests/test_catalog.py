@@ -276,6 +276,14 @@ def test_minimum_stock_per_location(client, owner, category_id):
         client.put(f"{url}/{location_id}", json={"quantity": 24}, headers=owner).status_code == 204
     )
     assert client.put(f"{url}/999", json={"quantity": 24}, headers=owner).status_code == 404
+    assert client.get(url, headers=owner).json() == [{"location_id": location_id, "quantity": 24}]
+
+
+def test_reading_the_minimums_needs_stock_read(client, as_user):
+    """401 without a token, 403 without stock.read."""
+    assert client.get("/v1/products/1/minimum-stock").status_code == 401
+    no_permission = as_user(["dispatch.deliver"])
+    assert client.get("/v1/products/1/minimum-stock", headers=no_permission).status_code == 403
 
 
 def test_audit_log_cannot_be_changed_by_the_application(client, owner, category_id, database_urls):

@@ -22,6 +22,10 @@ export type Route =
   | { name: 'customer'; id: number | null } // null = a new one
   | { name: 'suppliers' }
   | { name: 'supplier'; id: number | null }
+  | { name: 'products' }
+  | { name: 'product'; id: number | null }
+  | { name: 'categories' }
+  | { name: 'locations' }
   | { name: 'users' }
   | { name: 'user'; id: string | null }
   | { name: 'myPassword' }
@@ -41,16 +45,23 @@ export function matchRoute(path: string): Route {
   if (clean === '/clientes/nuevo') return { name: 'customer', id: null }
   if (clean === '/proveedores') return { name: 'suppliers' }
   if (clean === '/proveedores/nuevo') return { name: 'supplier', id: null }
+  if (clean === '/productos') return { name: 'products' }
+  if (clean === '/productos/nuevo') return { name: 'product', id: null }
+  if (clean === '/categorias') return { name: 'categories' }
+  if (clean === '/ubicaciones') return { name: 'locations' }
   if (clean === '/mi-contrasena') return { name: 'myPassword' }
   if (clean === '/usuarios') return { name: 'users' }
   if (clean === '/usuarios/nuevo') return { name: 'user', id: null }
   const user = /^\/usuarios\/([0-9a-f-]{36})$/.exec(clean) // users have a UUID, not a number
   if (user) return { name: 'user', id: user[1] }
-  const withId = /^\/(pedidos|despachos|entregas|clientes|proveedores)\/(\d+)$/.exec(clean)
+  const withId = /^\/(pedidos|despachos|entregas|clientes|proveedores|productos)\/(\d+)$/.exec(
+    clean,
+  )
   if (withId) {
     const id = Number(withId[2])
     if (withId[1] === 'pedidos') return { name: 'order', id }
     if (withId[1] === 'clientes') return { name: 'customer', id }
+    if (withId[1] === 'productos') return { name: 'product', id }
     if (withId[1] === 'proveedores') return { name: 'supplier', id }
     // /despachos/12 is the ORDER 12, to dispatch it; /entregas/5 is the dispatch 5.
     if (withId[1] === 'despachos') return { name: 'dispatchOrder', id }
@@ -59,14 +70,18 @@ export function matchRoute(path: string): Route {
   return { name: 'notFound' }
 }
 
-/** A screen with unsaved work asks before leaving it (see useLeaveGuard). */
-let leaveGuard: { path: string; message: string } | null = null
+/**
+ * The forms with unsaved work of the current screen: it asks before leaving (see
+ * useLeaveGuard). A screen can have several forms, for example a product and its prices.
+ */
+const leaveGuards = new Set<{ path: string; message: string }>()
 
 /** True if there is nothing to lose, or the person accepts losing it. */
 function mayLeave(): boolean {
-  if (!leaveGuard) return true
-  if (!window.confirm(leaveGuard.message)) return false
-  leaveGuard = null
+  const [guard] = leaveGuards
+  if (!guard) return true
+  if (!window.confirm(guard.message)) return false
+  leaveGuards.clear()
   return true
 }
 
@@ -76,7 +91,7 @@ function mayLeave(): boolean {
  */
 export function navigate(path: string, options: { force?: boolean } = {}) {
   if (!options.force && !mayLeave()) return
-  leaveGuard = null
+  leaveGuards.clear()
   window.history.pushState(null, '', path)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
@@ -88,8 +103,9 @@ export function useRoute(): Route {
     const onChange = () => {
       // The phone's back button already changed the address: if the person wants to
       // stay, put the screen's address back.
-      if (leaveGuard && window.location.pathname !== leaveGuard.path && !mayLeave()) {
-        window.history.pushState(null, '', leaveGuard.path)
+      const [guard] = leaveGuards
+      if (guard && window.location.pathname !== guard.path && !mayLeave()) {
+        window.history.pushState(null, '', guard.path)
         return
       }
       setRoute(matchRoute(window.location.pathname))
@@ -108,11 +124,12 @@ export function useRoute(): Route {
 export function useLeaveGuard(message: string | null) {
   useEffect(() => {
     if (message === null) return
-    leaveGuard = { path: window.location.pathname, message }
+    const guard = { path: window.location.pathname, message }
+    leaveGuards.add(guard)
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => {
-      leaveGuard = null
+      leaveGuards.delete(guard)
       window.removeEventListener('beforeunload', onBeforeUnload)
     }
   }, [message])
