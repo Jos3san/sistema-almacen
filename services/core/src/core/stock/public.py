@@ -1,59 +1,21 @@
 """Public face of the stock for the other modules of core (ADR-0003, DT-1).
 
-Orders (and dispatches, in week 7) reserve and release stock ONLY through these
+Orders and dispatches reserve, release and move stock ONLY through these
 functions, never through the stock's models or repository. import-linter checks it.
 
-The stock must also tell orders when stock comes in (to fill shortages, RF-42)
-or falls below what is reserved (decision 2 of the stock). It cannot import
-orders: orders depends on the stock, and a cycle would tie both forever. So the
-dependency is INVERTED: the stock declares what it needs (ReservationHooks) and
-orders provides it; main.py connects them at start-up.
+The hooks the stock calls when it changes under the orders are in stock/hooks.py.
 """
 
 from collections.abc import Iterable
-from typing import Protocol
 
+from almacen_security import TokenClaims
 from sqlalchemy.orm import Session
 
 from core.errors import BusinessRuleError
 from core.stock import repository as repo
+from core.stock.hooks import ReservationHooks, register_reservation_hooks, reservation_hooks
 from core.stock.models import StockBalance
-
-
-class ReservationHooks(Protocol):
-    """What the stock needs from whoever holds reservations (the orders module).
-
-    Both run inside the stock's transaction, with the balance ALREADY locked.
-    """
-
-    def fill_shortages(
-        self, session: Session, product_id: int, location_id: int, available: int
-    ) -> int:
-        """Reserve up to `available` units for waiting lines, oldest order first.
-
-        Returns how many units were reserved.
-        """
-        ...
-
-    def release_newest(
-        self, session: Session, product_id: int, location_id: int, units: int
-    ) -> int:
-        """Release up to `units` reserved units, newest order first. Returns how many."""
-        ...
-
-
-_hooks: ReservationHooks | None = None
-
-
-def register_reservation_hooks(hooks: ReservationHooks) -> None:
-    """Connect the holder of reservations (called once by main.py)."""
-    global _hooks  # noqa: PLW0603 - one registration at start-up, on purpose
-    _hooks = hooks
-
-
-def reservation_hooks() -> ReservationHooks | None:
-    """The registered hooks (None only in a test that does not load main.py)."""
-    return _hooks
+from core.stock.service import Change, apply_movements
 
 
 def lock(session: Session, keys: Iterable[tuple[int, int]]) -> dict[tuple[int, int], int]:
@@ -96,6 +58,38 @@ def release(session: Session, product_id: int, location_id: int, units: int) -> 
     balance.reserved -= units
 
 
+def take_out(
+    session: Session,
+    user: TokenClaims,
+    dispatch_id: int,
+    location_id: int,
+    lines: Iterable[tuple[int, int]],
+) -> None:
+    """A dispatch leaves: its RESERVED units go out of the stock (docs/03 rule 7).
+
+    lines are (product_id, units), with the balances locked by lock(). The
+    reservation is released first, so the kardex function sees units that are
+    free to go and does not take them from other orders.
+    """
+    lines = list(lines)
+    for product_id, units in lines:
+        release(session, product_id, location_id, units)
+    changes = [Change(product_id, location_id, -units, "DISPATCH") for product_id, units in lines]
+    apply_movements(session, user, changes, "DISPATCH", dispatch_id)
+
+
+def take_back(
+    session: Session,
+    user: TokenClaims,
+    dispatch_id: int,
+    location_id: int,
+    lines: Iterable[tuple[int, int]],
+) -> None:
+    """Rejected units come back (docs/03 rule 8) and fill the oldest shortages (rule 4)."""
+    changes = [Change(product_id, location_id, units, "RETURN") for product_id, units in lines]
+    apply_movements(session, user, changes, "DISPATCH", dispatch_id)
+
+
 __all__ = [
     "ReservationHooks",
     "available",
@@ -104,4 +98,6 @@ __all__ = [
     "release",
     "reservation_hooks",
     "reserve",
+    "take_back",
+    "take_out",
 ]

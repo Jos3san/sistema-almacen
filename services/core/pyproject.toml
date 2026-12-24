@@ -100,10 +100,47 @@ forbidden_modules = [
     "core.catalog.schemas",
     "core.catalog.service",
     "core.stock.api",
+    "core.stock.hooks",
     "core.stock.initial_inventory",
     "core.stock.models",
     "core.stock.repository",
     "core.stock.schemas",
     "core.stock.service",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Nothing depends on the dispatches (orders declare what they need in hooks.py)"
+type = "forbidden"
+source_modules = ["core.catalog", "core.stock", "core.orders"]
+forbidden_modules = ["core.dispatch"]
+
+[[tool.importlinter.contracts]]
+name = "Dispatches use the other modules only through their public files"
+type = "forbidden"
+source_modules = ["core.dispatch"]
+forbidden_modules = [
+    "core.catalog.api",
+    "core.catalog.import_service",
+    "core.catalog.importer",
+    "core.catalog.models",
+    "core.catalog.repository",
+    "core.catalog.schemas",
+    "core.catalog.service",
+    "core.stock.api",
+    "core.stock.hooks",
+    "core.stock.initial_inventory",
+    "core.stock.models",
+    "core.stock.repository",
+    "core.stock.schemas",
+    "core.stock.service",
+    "core.orders.api",
+    "core.orders.hooks",
+    "core.orders.models",
+    "core.orders.repository",
+    "core.orders.reservations",
+    "core.orders.sale_note",
+    "core.orders.schemas",
+    "core.orders.service",
 ]
 allow_indirect_imports = true

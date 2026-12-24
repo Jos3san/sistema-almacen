@@ -219,3 +219,21 @@ def test_the_audit_log_cannot_be_changed(client, database_urls):
         with engine.begin() as connection, pytest.raises(ProgrammingError, match="denied"):
             connection.execute(text(sql))
     engine.dispose()
+
+
+def test_couriers_are_listed_for_whoever_dispatches(client, create_user, owner):
+    """Active users who can deliver, only id and name. A seller cannot see them (403)."""
+    courier_id = create_user(email="r1@example.com", name="Repartidor Uno", profiles=("courier",))
+    create_user(email="r2@example.com", name="Repartidor Dos", profiles=("courier",), active=False)
+    create_user()
+    create_user(email="almacen@example.com", name="Almacén", profiles=("warehouse",))
+
+    listed = client.get("/v1/couriers", headers=headers_of(client, "almacen@example.com"))
+
+    assert listed.status_code == 200, listed.text
+    assert {"id": courier_id, "name": "Repartidor Uno"} in listed.json()
+    # The owner can deliver too; the inactive courier is not offered.
+    assert [c["name"] for c in listed.json()] == ["Dueño Ejemplo", "Repartidor Uno"]
+    seller = headers_of(client, "vendedor@example.com")
+    assert client.get("/v1/couriers", headers=seller).status_code == 403
+    assert client.get("/v1/couriers").status_code == 401

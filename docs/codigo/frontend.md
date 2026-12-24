@@ -29,12 +29,14 @@ frontend/
 └── src/
     ├── main.tsx        arranca React dentro de <SessionProvider>
     ├── App.tsx         elige la pantalla: cargando, iniciar sesión o la de la dirección actual
+    ├── modules.ts      los módulos del menú y el permiso que abre cada opción
     ├── router.ts       el router mínimo (direcciones → pantallas) y el aviso al salir de un borrador
     ├── index.css       carga Tailwind
     ├── api/
     │   ├── auth.openapi.json · auth.d.ts   API de auth y sus tipos generados (no se editan)
     │   ├── core.openapi.json · core.d.ts   API de core y sus tipos generados (no se editan)
     │   ├── coreClient.ts   cliente de core: token, renovación ante un 401 y mensajes en español
+    │   ├── useAuthApi.ts   cliente de auth con la sesión (lista de repartidores)
     │   └── useCore.ts      hooks useCore() (el cliente) y useCan() (¿tiene este permiso?)
     ├── auth/
     │   ├── session.ts          la lógica de la sesión, sin React (se prueba sola)
@@ -42,17 +44,27 @@ frontend/
     │   └── SessionProvider.tsx mantiene viva la sesión y la comparte con las pantallas
     ├── components/
     │   ├── Screen.tsx          marco de cada pantalla (encabezado con "volver"), tarjeta, error y estilos
+    │   ├── Menu.tsx            módulos: tarjetas en el celular, barra lateral en la computadora
+    │   ├── Logo.tsx            logo del negocio, o "Almacén" si no hay archivo
+    │   ├── PaymentForm.tsx     registrar un pago (en el pedido y en la entrega)
+    │   ├── CourierSelect.tsx · ReceiptFields.tsx   repartidor y comprobante
+    │   ├── Pager.tsx           botones de página de una lista larga
     │   ├── CustomerPicker.tsx  buscar el cliente o crearlo ahí mismo
     │   └── ProductPicker.tsx   buscar un producto para agregarlo al pedido
     ├── lib/
     │   ├── orders.ts       reglas de la vista previa del pedido: escala de precio, reserva, montos
+    │   ├── delivery.ts     día de Lima, grupos por urgencia y enlace a Google Maps
+    │   ├── receipt.ts      boleta o factura: completa, vacía o a medias
     │   ├── useLoad.ts      cargar datos de una pantalla (ver abajo)
     │   ├── useDebounced.ts esperar a que la persona deje de escribir antes de buscar
     │   ├── forms.ts        Enter en un campo no envía el formulario
     │   └── uuid.ts         la Idempotency-Key del pedido
     └── pages/
         ├── LoginPage.tsx     iniciar sesión (HU-06)
-        ├── HomePage.tsx      menú según los permisos del usuario
+        ├── HomePage.tsx      resumen del día y módulos, según los permisos (RF-47)
+        ├── ReadyOrdersPage.tsx · DispatchOrderPage.tsx   por despachar, y despachar un pedido
+        ├── DeliveriesPage.tsx · DeliveryPage.tsx         entregas, y una entrega
+        ├── ToBuyPage.tsx     faltantes de pedidos y stock bajo
         ├── StockPage.tsx     consultar stock (UC-10)
         ├── NewOrderPage.tsx  crear pedido (UC-16)
         ├── OrdersPage.tsx    lista de pedidos (UC-18)
@@ -113,7 +125,20 @@ Todas se probaron en el navegador a 360 px con un usuario y datos ficticios (08/
 | "Solo mis pedidos" se recuerda en el celular (`localStorage`) | La primera vez viene marcado para quien crea pedidos (vendedor, dueño) y desmarcado para el almacén, que si no vería la lista vacía; el dueño lo desmarca una vez. Es lo **único** que se guarda en el navegador (un sí/no); el token sigue solo en memoria |
 | Si una llamada a core responde 401, se renueva la sesión y se reintenta **una vez** | Un celular que durmió más de 15 minutos tiene el token vencido; antes la pantalla decía "Tu sesión terminó" aunque la sesión seguía. `coreClient` guarda una copia de cada petición (el cuerpo solo se puede leer una vez) para reenviarla con el token nuevo. Si la sesión de verdad terminó, vuelve a la pantalla de inicio de sesión |
 
-**Riesgo conocido (pagos):** un pago no lleva clave de idempotencia. Si se corta la señal al registrarlo, la pantalla avisa "No hay conexión" pero el pago pudo guardarse, y reintentar lo registraría dos veces. Mientras tanto: después del error la pantalla vuelve a cargar los pagos del pedido, así que hay que revisar si el pago ya aparece antes de reintentar; un pago repetido lo corrige el dueño con un pago negativo. Está en docs/10 (DT-9).
+**Pagos sin duplicados (DT-9, 23/12):** cada pago lleva su `Idempotency-Key`. Si no llega la respuesta, la clave se conserva y reintentar es el **mismo** pago; si se guardó o el sistema lo rechazó, el siguiente lleva una clave nueva.
+
+### Módulos, inicio y despachos (23/12)
+- **Un solo lugar para el menú:** `modules.ts` dice qué permiso abre cada opción. Agregar una pantalla es agregar una línea ahí y una en `router.ts`. Ocultar una opción es comodidad: **la que protege es la API**.
+- **Inicio:** cada cifra se pide solo si el usuario puede verla, y al tocarla abre su pantalla.
+- **Por despachar** (`/despachos`) y **Entregas** (`/entregas`) se agrupan en Atrasados, Hoy, Sin fecha, Mañana y Próximos.
+- **Despachar** (`/despachos/12`, el número es del pedido): envía las cantidades que la persona ve. Si no llega respuesta, solo permite reintentar igual, con la misma clave.
+- **Entrega** (`/entregas/5`, el número es del despacho): salir, registrar la entrega con lo rechazado en unidades, y cobrar.
+- **Google Maps** es un enlace: sin clave, sin costo. Google recibe solo la dirección. No aparece en los pedidos por agencia, porque la dirección es la del cliente y no la de la agencia.
+
+### Colores y logo (23/12)
+Los colores de la tienda están en un solo lugar, `src/index.css`: `brand` (azul: cabecera y botones), `brand-dark` (al presionar) y `accent` (amarillo: franjas y bordes). El amarillo **no se usa para texto**, porque sobre blanco no se lee. Las advertencias siguen en ámbar y los errores en rojo.
+
+**El logo no está en el repo**, porque identifica al negocio y el repo es público. Va en `infra/brand/logo.png`, carpeta que Git ignora; hay que copiarlo a mano en cada servidor. El gateway lo sirve en `/brand/logo.png` y core lo imprime en la nota de venta (`BUSINESS_LOGO_PATH`). Si el archivo no está (desarrollo, CI), `Logo.tsx` muestra "Almacén" y la nota sale sin logo.
 
 ## En producción: el gateway sirve el frontend
 `frontend/Dockerfile` tiene dos etapas: Node compila (`npm ci` + `npm run build`) y la imagen final es **solo Caddy con los archivos** de `dist/`. Node no viaja a producción.

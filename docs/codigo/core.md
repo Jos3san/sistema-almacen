@@ -23,6 +23,7 @@ services/core/
 ├── src/
 │   └── core/           el paquete de Python "core" (el código de la aplicación)
 │       ├── __init__.py marca la carpeta como paquete
+│       ├── clock.py    qué día es "hoy" en Lima, sin importar la hora del servidor
 │       ├── config.py   lee la configuración de las variables de entorno
 │       ├── db.py       conexión a PostgreSQL, Base de las tablas, sesión por petición y reintento ante deadlock
 │       ├── numbering.py  numeración sin saltos (tabla contador, regla 12)
@@ -44,7 +45,9 @@ services/core/
     ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (40: clientes, proveedores, importación y búsquedas)
     ├── test_stock.py         pruebas del stock (12), incluida la de concurrencia
     ├── test_initial_inventory.py  pruebas del inventario inicial (10) con la plantilla real
-    ├── test_orders.py        pruebas de pedidos (26), incluidas la de concurrencia y la nota de venta
+    ├── test_orders.py        pruebas de pedidos (27), incluidas la de concurrencia y la nota de venta
+    ├── test_dispatch.py      pruebas de despachos (28), incluidas las de concurrencia
+    ├── test_home.py          fecha de entrega, resumen del inicio y stock bajo (13)
     ├── test_me.py            pruebas de GET /v1/me con tokens reales (T-11)
     └── test_migrations.py    pruebas de los usuarios de la base y de las migraciones
 ```
@@ -171,6 +174,8 @@ Debe correr dentro de la transacción de quien la llama: el documento (ingreso, 
 2. El stock usa el catálogo **solo** a través de `core.catalog.public`.
 3. Ni el catálogo ni el stock importan pedidos (semana 6).
 4. Pedidos usa el catálogo y el stock **solo** por `catalog/public.py` y `stock/public.py`.
+5. Nada depende de los despachos.
+6. Los despachos usan los demás módulos **solo** por sus `public.py`.
 
 Si alguien rompe un límite, `uv run lint-imports` falla y el PR no se puede fusionar. Se probó rompiéndolo a propósito.
 
@@ -219,7 +224,7 @@ Diseño y decisiones del 07/12 en **docs/09-modelo-fisico.md** (sección "Pedido
 | `schemas.py` | Entrada y salida | Una presentación no se repite en un pedido; el pago negativo exige nota |
 | `api.py` | HTTP | Endpoints y permisos (ver "Rutas disponibles") |
 
-Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usarán también los despachos) y `retry_once_on_deadlock`, que pasó del stock a `core/db.py` porque ahora la usan los dos módulos.
+Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usan también los despachos) y `retry_once_on_deadlock`, que pasó del stock a `core/db.py` porque ahora la usan los dos módulos.
 
 **Crear un pedido, paso a paso** (todo en una transacción):
 1. Si la `Idempotency-Key` ya existe, devuelve **ese** pedido (200). Si la usó otro usuario, 409.
@@ -272,7 +277,7 @@ Para revisar cómo queda sin levantar nada, los tests leen el texto del PDF con 
 
 **Migración** `20261208_b7c8d9e0f1a2_order_line_price_tiers.py`: agrega `order_lines.price_tiers` (JSONB, `[]` por defecto): la escala con la que se tarificó cada línea, como `[[cantidad mínima, "precio"], ...]`. El precio va como texto para no perder decimales (nunca float).
 
-**Tests** (`tests/test_orders.py`, 26):
+**Tests** (`tests/test_orders.py`, 27):
 
 | Test | Qué comprueba |
 | --- | --- |
@@ -295,6 +300,7 @@ Para revisar cómo queda sin levantar nada, los tests leen el texto del PDF con 
 | `test_open_box_does_not_sell_loose_what_fits_no_presentation` | Lo que no completa un paquete vuelve al stock |
 | `test_cancelling_releases_the_reservation_to_the_waiting_order` | Anular libera y reasigna; un anulado no cambia ni recibe pagos |
 | `test_payment_status_and_balance_in_favor` | Adelanto, pagado, saldo a favor y devolución con pago negativo |
+| `test_a_repeated_payment_is_saved_once` | El reintento de un pago devuelve el mismo; la misma clave con otro monto se rechaza (DT-9) |
 | `test_payments_cannot_be_edited_or_deleted` | `core_app` no puede hacer UPDATE ni DELETE en `payments` |
 | `test_shortages_list_what_orders_wait_for` | El reporte suma lo que esperan los pedidos |
 | `test_concurrent_orders_never_reserve_twice` | 10 pedidos a la vez con 5 disponibles: 5 reservadas y números 1 a 10 sin saltos |
@@ -304,6 +310,43 @@ Para revisar cómo queda sin levantar nada, los tests leen el texto del PDF con 
 | `test_sale_note_survives_characters_the_font_cannot_print` | Un emoji se vuelve `?`; observaciones y "por conseguir" al final |
 
 Varios tests comprueban además que **lo reservado en el saldo = la suma de lo reservado por las líneas** (`assert_reservations_match`): la reserva vive en dos lugares y nunca deben diferir.
+
+## Módulo de despachos (`core/dispatch`, 23/12)
+
+Diseño en `docs/09` ("Despachos"). Qué hace: saca del almacén lo reservado, dice quién lo lleva y registra qué se entregó y qué volvió.
+
+| Archivo | Para qué |
+| --- | --- |
+| `models.py`, `schemas.py`, `repository.py`, `api.py` | Como en los demás módulos |
+| `service.py` | `list_ready` y `prepare` (bandeja), `create_dispatch`, `update_dispatch`, `mark_on_the_way`, `deliver` |
+| `orders/public.py` | Lo único de pedidos que los despachos pueden usar: bloquear el pedido, cerrar el resto, marcar lo despachado o rechazado |
+| `orders/hooks.py` | Lo que pedidos necesita saber de los despachos: sus estados y quién reparte |
+| `stock/public.py` | `take_out` (sale lo reservado) y `take_back` (vuelve lo rechazado). Las dos pasan por `apply_movements`, el único camino que cambia el stock |
+
+**Despachar, paso a paso** (todo en una transacción: o pasa todo o nada):
+1. Se bloquean los saldos, el pedido y sus líneas (regla 11).
+2. Si el cliente no espera, se cierra lo que falta; si había una caja a medias, se abre en docenas.
+3. Se calcula qué sale: solo presentaciones completas y nunca más de lo reservado.
+4. Se crea el despacho con su número, la línea pasa de reservado a despachado y el stock baja.
+5. El pedido recalcula su estado (`order_status`).
+
+**El estado del pedido no se escribe a mano:** `order_status` lo deduce de las líneas y de los despachos.
+
+**Lo rechazado se guarda aparte** (`rejected_quantity`). Antes, cambiar la cantidad de una línea ponía lo anulado en 0; con rechazos eso habría vuelto a cobrar lo que el cliente devolvió. También sirve para no cambiar el precio: `priced_quantity` cuenta lo que se queda **más** lo rechazado.
+
+**El repartidor** no tiene `order.read`. Ve sus despachos con cliente, dirección, teléfono y saldo, y registra pagos solo de esos pedidos. Si pide otro, recibe 404 y no 403, para no revelar que existe.
+
+**Migración** `20261223_c8d9e0f1a2b3_dispatches.py`: las dos tablas, el contador `DISPATCH`, `order_lines.rejected_quantity` y `payments.idempotency_key`.
+
+**Tests** (`tests/test_dispatch.py`, 28): permisos y alcance del repartidor, bandeja, kardex, despacho parcial, presentaciones completas, cerrar el resto, recojo, agencia, doble toque, cuatro reintentos simultáneos, despachos con pedidos e ingresos a la vez, comprobante y cambio de repartidor, y los casos de rechazo.
+
+### Fecha de entrega y resumen del inicio (23/12)
+- **"Hoy" es el día de Lima** (`core/clock.py`). El servidor trabaja en UTC, y desde las 7 p. m. de Lima allá ya es mañana: sin esto, un pedido de hoy saldría como atrasado cada noche.
+- **Cambiar la fecha** (`reschedule`) bloquea solo la fila del pedido: no toca el stock ni las líneas. Queda en la auditoría.
+- **Por cobrar** (`total_balance_due`) lo suma la base de datos y no Python: traer todos los pedidos para sumarlos sería más lento cada mes. Un test comprueba que da lo mismo que el saldo de cada pedido.
+- **Lo pagado de más no resta:** si un cliente tiene S/ 3 a favor, eso no reduce lo que deben los demás.
+- **Los montos del negocio son solo del dueño:** sin `report.view` llegan como `null`. La API no los envía; no basta con esconderlos en la pantalla.
+- **Migración** `20261223_d9e0f1a2b3c4_delivery_date.py`.
 
 ## Seguridad (`src/core/security.py` y `GET /v1/me`, T-11)
 | Elemento | Qué es | Para qué |
@@ -460,7 +503,14 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `POST /v1/orders/{id}/lines` · `PATCH /v1/orders/{id}/lines/{line_id}` | El pedido modificado | `order.update` | Semana 6 |
 | `POST /v1/orders/{id}/close-shortages` | El pedido con los faltantes cerrados (caja abierta) | `order.close_shortage` | Semana 6 |
 | `POST /v1/orders/{id}/cancel` | El pedido anulado | `order.cancel` | Semana 6 |
-| `GET`, `POST /v1/orders/{id}/payments` | Pagos (el negativo exige `payment.correct`) | `payment.register` | Semana 6 |
+| `GET`, `POST /v1/orders/{id}/payments` | Pagos (el negativo exige `payment.correct`; `Idempotency-Key` desde el 23/12) | `payment.register` | Semana 6 |
+| `PATCH /v1/orders/{id}` | Cambiar o quitar la fecha de entrega | `order.update` | 23/12 |
+| `GET /v1/orders-summary` | Cifras del inicio (montos solo con `report.view`) | `order.read` | 23/12 |
+| `GET /v1/low-stock` | Productos bajo su mínimo | `report.view` | 23/12 |
+| `GET /v1/ready-orders`, `GET /v1/ready-orders/{id}`, `POST /v1/orders/{id}/prepare` | Bandeja y "en preparación" | `dispatch.prepare` | 23/12 |
+| `POST /v1/orders/{id}/dispatches`, `PATCH /v1/dispatches/{id}` | Despachar; comprobante y repartidor | `dispatch.create` | 23/12 |
+| `GET /v1/dispatches`, `GET /v1/dispatches/{id}` | Despachos; el repartidor solo ve los suyos | `dispatch.prepare` o `dispatch.deliver` | 23/12 |
+| `POST /v1/dispatches/{id}/on-the-way`, `.../deliver` | En camino; entrega con rechazo | `dispatch.deliver` | 23/12 |
 | `GET /v1/shortages?location_id=` | Productos por conseguir | `report.view` | Semana 6 |
 | `GET /v1/orders/{id}/sale-note.pdf` | Nota de venta en PDF A4 | `order.read` | Semana 6 |
 

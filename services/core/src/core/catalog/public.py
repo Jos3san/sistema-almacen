@@ -241,6 +241,33 @@ def supplier_is_active(session: Session, supplier_id: int) -> bool:
     return supplier is not None and supplier.active
 
 
+@dataclass(frozen=True)
+class MinimumInfo:
+    """The alert threshold of an active product in an active location."""
+
+    product_id: int
+    sku: str
+    product_name: str
+    location_id: int
+    location_name: str
+    quantity: int
+
+
+def every_minimum(session: Session) -> list[MinimumInfo]:
+    """Every threshold above 0 of active products and locations, in one query."""
+    rows = session.execute(
+        select(
+            Product.id, Product.sku, Product.name, Location.id, Location.name, MinimumStock.quantity
+        )
+        .select_from(MinimumStock)
+        .join(Product, Product.id == MinimumStock.product_id)
+        .join(Location, Location.id == MinimumStock.location_id)
+        .where(Product.active, Location.active, MinimumStock.quantity > 0)
+        .order_by(Product.name, Location.name)
+    )
+    return [MinimumInfo(*row) for row in rows]
+
+
 def minimum_stock(session: Session, product_ids: Iterable[int]) -> dict[tuple[int, int], int]:
     """Alert thresholds of these products: {(product_id, location_id): quantity}."""
     ids = list(product_ids)
@@ -264,6 +291,7 @@ __all__ = [
     "get_location",
     "get_presentation",
     "get_product",
+    "every_minimum",
     "minimum_stock",
     "presentations_of",
     "search_products",

@@ -1,7 +1,8 @@
-/** The frame of every screen: a header with "back" and the title, then the content. */
+/** The frame of every screen: the side menu (computer), a header with "back" and the title. */
 import type { ReactNode } from 'react'
 
 import { navigate } from '../router'
+import { SideMenu } from './Menu'
 
 export function Screen({
   title,
@@ -16,22 +17,25 @@ export function Screen({
   children: ReactNode
 }) {
   return (
-    <div className="min-h-dvh bg-slate-100">
-      <header className="sticky top-0 z-10 flex items-center gap-2 bg-white px-3 py-3 shadow-sm">
-        {back && (
-          <button
-            type="button"
-            onClick={() => navigate(back)}
-            aria-label="Volver"
-            className="rounded-lg px-2 py-1 text-xl text-slate-700"
-          >
-            ←
-          </button>
-        )}
-        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold text-slate-900">{title}</h1>
-        {actions}
-      </header>
-      <main className="mx-auto max-w-2xl space-y-3 p-3">{children}</main>
+    <div className="flex min-h-dvh bg-slate-100">
+      <SideMenu />
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-10 flex items-center gap-2 border-b-4 border-accent bg-brand px-3 py-3 text-white shadow-sm">
+          {back && (
+            <button
+              type="button"
+              onClick={() => navigate(back)}
+              aria-label="Volver"
+              className="rounded-lg px-2 py-1 text-xl text-white"
+            >
+              ←
+            </button>
+          )}
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1>
+          {actions}
+        </header>
+        <main className="mx-auto max-w-2xl space-y-3 p-3">{children}</main>
+      </div>
     </div>
   )
 }
@@ -52,7 +56,7 @@ export function Card({ children }: { children: ReactNode }) {
 }
 
 export const buttonClass =
-  'rounded-lg bg-slate-900 px-4 py-3 font-medium text-white disabled:opacity-50'
+  'rounded-lg bg-brand px-4 py-3 font-medium text-white active:bg-brand-dark disabled:opacity-50'
 export const secondaryButtonClass =
   'rounded-lg border border-slate-300 bg-white px-4 py-3 text-slate-800 disabled:opacity-50'
 export const inputClass =

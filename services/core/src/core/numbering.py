@@ -1,4 +1,4 @@
-"""Gap-free document numbers (docs/03 rule 12): orders now, dispatches in week 7.
+"""Gap-free document numbers (docs/03 rule 12): orders and dispatches.
 
 PostgreSQL sequences skip numbers when a transaction is rolled back, and the
 business wants "linear" numbers. So each document type has a row in

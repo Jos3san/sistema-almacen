@@ -30,9 +30,10 @@ INIT_DIR = REPO_DIR / "infra" / "postgres" / "init"
 # Every business table of core_db, emptied before each test (children first is not
 # needed: TRUNCATE ... CASCADE handles the foreign keys).
 TABLES = (
-    "payments, order_lines, orders, stock_movements, stock_balances, receipt_lines, receipts, "
-    "transfer_lines, transfers, adjustment_lines, adjustments, customers, suppliers, audit_log, "
-    "minimum_stock, price_tiers, presentations, products, locations, brands, categories"
+    "dispatch_lines, dispatches, payments, order_lines, orders, "
+    "stock_movements, stock_balances, receipt_lines, receipts, transfer_lines, transfers, "
+    "adjustment_lines, adjustments, customers, suppliers, audit_log, minimum_stock, "
+    "price_tiers, presentations, products, locations, brands, categories"
 )
 
 
@@ -113,13 +114,13 @@ def client(database_urls, private_key, app_engine, tmp_path) -> Iterator[TestCli
 
 
 @pytest.fixture
-def as_user(private_key) -> Callable[[list[str]], dict[str, str]]:
+def as_user(private_key) -> Callable[..., dict[str, str]]:
     """Return a function that gives the Authorization header of a user with those permissions."""
 
-    def _headers(permissions: list[str]) -> dict[str, str]:
+    def _headers(permissions: list[str], user_id: str = "user-1") -> dict[str, str]:
         now = int(time.time())
         claims = {
-            "sub": "user-1",
+            "sub": user_id,
             "name": "Usuario Ejemplo",
             "perms": permissions,
             "iss": "auth",

@@ -212,7 +212,7 @@ Total estimado del pedido = suma por línea de `unit_price × (base_quantity −
 | Endpoint | Permiso |
 | --- | --- |
 | `POST /orders` (encabezado `Idempotency-Key` obligatorio) | `order.create` |
-| `GET /orders` (filtros: estado, vendedor, cliente, número; paginado) y `GET /orders/{id}` | `order.read` |
+| `GET /orders` (filtros: estado, vendedor, cliente, número, atrasados; paginado) y `GET /orders/{id}` | `order.read` |
 | `POST /orders/{id}/lines`, `PATCH /orders/{id}/lines/{line_id}` | `order.update` |
 | `POST /orders/{id}/close-shortages` (una línea o todas) | `order.close_shortage` |
 | `POST /orders/{id}/cancel` | `order.cancel` |
@@ -237,6 +237,53 @@ Nace `core.orders`. Pedidos usa el catálogo por `catalog/public.py` y el stock 
 - H-9: si al cerrar faltantes la cantidad baja de la escala **en la misma presentación** (pidió 24 lápices a precio de 24 y se lleva 10), ¿se cobra con la escala de 10? (propuesta: sí, como la caja abierta)
 - ¿Qué datos lleva la nota de venta además de logo, RUC, cliente y productos? (dirección, teléfono, cuenta para Yape)
 - Saldo a favor (decisión 5): ¿se devuelve el dinero o queda como crédito?
+
+## Despachos (semana 7)
+
+**Diseño aprobado el 23/12.** Aplica las reglas 4, 7, 8, 11, 12, 17 y 18 de docs/03. El registro de despachos hechos en papel (regla 14, HU-30) no está incluido: se propuso dejarlo para después de salir a producción.
+
+### Tablas
+| Tabla | Columnas | Restricciones e índices |
+| --- | --- | --- |
+| `dispatches` | `id`, `number`, `idempotency_key` uuid, `order_id` → orders, `location_id` → locations, `status`, `prepared_by_id/name`, `courier_id/name`, `receipt_type`, `receipt_number`, `created_at`, `on_the_way_at`, `delivered_at` | Únicos `number` e `idempotency_key`; `status IN ('DISPATCHED', 'ON_THE_WAY', 'DELIVERED')`; `receipt_type IN ('BOLETA', 'FACTURA')`; comprobante completo o vacío; **sin repartidor solo si ya está entregado** (recojo en tienda); `delivered_at` solo en los entregados |
+| `dispatch_lines` | `id`, `dispatch_id`, `order_line_id`, `product_id`, `quantity`, `rejected_quantity` (unidad base) | `quantity >= 1`; `rejected_quantity` entre 0 y `quantity`; una línea de pedido una vez por despacho |
+| `order_lines` (columna nueva) | `rejected_quantity` | Entre 0 y `cancelled_quantity`: es la parte de lo anulado que devolvió el cliente |
+| `orders` (columna nueva) | `delivery_date` date | Opcional (RF-44): vacía significa "lo antes posible". No puede ser un día pasado, en hora de Lima |
+| `payments` (columna nueva) | `idempotency_key` uuid | Único; vacío solo en pagos anteriores (DT-9) |
+
+### Operaciones
+| Operación (UC) | Reglas |
+| --- | --- |
+| **Bandeja** (UC-21) | Pedidos con algo reservado, **del más urgente al menos urgente**, sin precios. Un pedido sin fecha cuenta como del día en que se creó: nunca queda detrás de los prometidos para después. "En preparación" solo mientras no se despachó nada |
+| **Despachar** (UC-22) | Todo lo reservado o las cantidades indicadas, siempre en **presentaciones completas**. El stock baja en ese momento (`DISPATCH`). Recojo: queda entregado al instante. Reparto y agencia: exigen repartidor |
+| **Despachar y cerrar el resto** | Primero se cierra lo que falta (abriendo la caja si hace falta) y después sale todo lo reservado, en una transacción. Exige además `order.close_shortage` |
+| **Comprobante y repartidor** | El comprobante se completa cuando sea; el repartidor se cambia solo antes de salir |
+| **En camino, entregado** (UC-24, UC-25) | En ese orden. Lo rechazado vuelve al stock (`RETURN`), llena los faltantes más antiguos y sale de la cuenta |
+
+### API de despachos (`/api/core/v1/...`)
+| Endpoint | Permiso |
+| --- | --- |
+| `GET /ready-orders`, `GET /ready-orders/{order_id}`, `POST /orders/{id}/prepare` | `dispatch.prepare` |
+| `PATCH /orders/{id}` (fecha de entrega, solo con el pedido abierto) | `order.update` |
+| `GET /orders-summary` (cifras del inicio, RF-47) | `order.read`; los montos exigen además `report.view` |
+| `GET /low-stock` (bajo el mínimo, por ubicación, RF-24) | `report.view` |
+| `POST /orders/{id}/dispatches` (con `Idempotency-Key`), `PATCH /dispatches/{id}` | `dispatch.create` |
+| `GET /dispatches` (filtros: estado, pedido, `pending`, `mine`), `GET /dispatches/{id}` | `dispatch.prepare` (todos) o `dispatch.deliver` (solo los asignados) |
+| `POST /dispatches/{id}/on-the-way`, `POST /dispatches/{id}/deliver` | `dispatch.deliver`; sin `dispatch.prepare`, solo los asignados |
+
+### Decisiones de este diseño
+| # | Decisión | Por qué |
+| --- | --- | --- |
+| 1 | **El rechazo mantiene el precio pactado** (Jossan, 23/12): 2 docenas, se queda con 1, paga 1 al mismo precio. No se pasa a otra escala. Si devuelve parte de una docena, se cobra en proporción (confirmar con el dueño) | "El precio se mantiene, ya que es el mismo precio e ítem" |
+| 2 | **Agencia también exige repartidor** (Jossan, 23/12) | Alguien lleva el pedido hasta la agencia |
+| 3 | Solo salen presentaciones completas. Media caja no sale: se cierra el resto y se abre en docenas, o se espera | Si saliera media caja, ya no se podría cobrar como docenas (caja abierta) |
+| 4 | `Idempotency-Key` en despachos y en pagos | Un doble toque o la mala señal no descuentan ni cobran dos veces |
+| 5 | Un pedido rechazado por completo termina `DELIVERED` con total 0; lo pagado queda a favor del cliente | `CANCELLED` es solo para lo que nunca salió |
+| 6 | Cuando algo de una línea ya salió, cambiar su cantidad usa la escala **del pedido**, no la de hoy | Lo que ya se entregó no cambia de precio |
+| 7 | El contador `DISPATCH` se bloquea **al final** (saldos → pedido → líneas → despacho → contador) | Solo lo usan los despachos y después no se bloquea nada que otro espere: no forma ciclos |
+
+### Límites entre módulos
+`core.dispatch` usa pedidos por `orders/public.py` y el stock por `stock/public.py`. Pedidos necesita saber el estado de sus despachos: declara la interfaz en `orders/hooks.py` y `main.py` la conecta (dependencia invertida, igual que stock ↔ pedidos).
 
 ## Equivalencias con docs/03
 | docs/03 | Tabla |

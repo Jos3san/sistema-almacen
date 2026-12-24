@@ -135,6 +135,15 @@ def order(client, headers, world, lines, key=None, location="store"):
     )
 
 
+def pay(client, headers, order_id, amount, method="CASH", notes=None, key=None):
+    """Register a payment. Returns the response."""
+    return client.post(
+        f"/v1/orders/{order_id}/payments",
+        json={"amount": amount, "method": method, "notes": notes},
+        headers={**headers, "Idempotency-Key": str(key or uuid4())},
+    )
+
+
 def stock_at(client, headers, world, product="pencil", location="store") -> dict:
     """The stock row of a product in one location."""
     sku = "L-1" if product == "pencil" else "C-1"
@@ -165,11 +174,7 @@ def test_order_endpoints_need_their_permissions(client, as_user, seller, world):
     assert client.get("/v1/shortages", headers=seller).status_code == 403
     created = order(client, seller, world, [("unit", 1)]).json()
 
-    refund = client.post(
-        f"/v1/orders/{created['id']}/payments",
-        json={"amount": "-1.00", "method": "CASH", "notes": "Devolución"},
-        headers=seller,
-    )
+    refund = pay(client, seller, created["id"], "-1.00", notes="Devolución")
 
     assert refund.status_code == 403
 
@@ -502,9 +507,7 @@ def test_cancelling_releases_the_reservation_to_the_waiting_order(client, owner,
     second = client.get(f"/v1/orders/{second['id']}", headers=seller).json()
     assert line_of(second, world["unit"])["reserved_quantity"] == 6
     again = client.post(f"/v1/orders/{first['id']}/cancel", headers=seller)
-    payment = client.post(
-        f"/v1/orders/{first['id']}/payments", json={"amount": "5", "method": "CASH"}, headers=seller
-    )
+    payment = pay(client, seller, first["id"], "5")
     assert (again.status_code, payment.status_code) == (409, 409)
 
 
@@ -518,21 +521,15 @@ def test_payment_status_and_balance_in_favor(client, owner, seller, world):
     created = order(client, seller, world, [("unit", 10)]).json()
     url = f"/v1/orders/{created['id']}"
 
-    client.post(f"{url}/payments", json={"amount": "4.00", "method": "YAPE"}, headers=seller)
+    pay(client, seller, created["id"], "4.00", method="YAPE")
     assert client.get(url, headers=seller).json()["payment_status"] == "PARTIAL"
-    client.post(f"{url}/payments", json={"amount": "6.00", "method": "CASH"}, headers=seller)
+    pay(client, seller, created["id"], "6.00")
     assert client.get(url, headers=seller).json()["payment_status"] == "PAID"
 
     closed = client.post(f"{url}/close-shortages", json={}, headers=seller).json()
     assert (closed["total"], closed["balance_in_favor"]) == ("6.00", "4.00")
-    no_note = client.post(
-        f"{url}/payments", json={"amount": "-4.00", "method": "CASH"}, headers=owner
-    )
-    refund = client.post(
-        f"{url}/payments",
-        json={"amount": "-4.00", "method": "CASH", "notes": "Devolución del faltante"},
-        headers=owner,
-    )
+    no_note = pay(client, owner, created["id"], "-4.00")
+    refund = pay(client, owner, created["id"], "-4.00", notes="Devolución del faltante")
 
     assert (no_note.status_code, refund.status_code) == (422, 201)
     final = client.get(url, headers=seller).json()
@@ -546,15 +543,32 @@ def test_payment_status_and_balance_in_favor(client, owner, seller, world):
 def test_payments_cannot_be_edited_or_deleted(client, seller, world, app_engine):
     """core_app can add payments but never change them (decision 5)."""
     created = order(client, seller, world, [("unit", 1)]).json()
-    client.post(
+    pay(client, seller, created["id"], "1")
+
+    for sql in ("UPDATE payments SET amount = 99", "DELETE FROM payments"):
+        with app_engine.begin() as connection, pytest.raises(ProgrammingError, match="denied"):
+            connection.execute(text(sql))
+
+
+def test_a_repeated_payment_is_saved_once(client, seller, world):
+    """The retry of a payment returns the same one (200); the same key with another amount
+    is refused (409) instead of being lost. Without the key: 422 (DT-9)."""
+    created = order(client, seller, world, [("unit", 10)]).json()
+    key = uuid4()
+
+    first = pay(client, seller, created["id"], "4.00", key=key)
+    retry = pay(client, seller, created["id"], "4.00", key=key)
+    other = pay(client, seller, created["id"], "5.00", key=key)
+    without = client.post(
         f"/v1/orders/{created['id']}/payments",
         json={"amount": "1", "method": "CASH"},
         headers=seller,
     )
 
-    for sql in ("UPDATE payments SET amount = 99", "DELETE FROM payments"):
-        with app_engine.begin() as connection, pytest.raises(ProgrammingError, match="denied"):
-            connection.execute(text(sql))
+    assert (first.status_code, retry.status_code, other.status_code) == (201, 200, 409)
+    assert retry.json()["id"] == first.json()["id"]
+    assert without.status_code == 422
+    assert client.get(f"/v1/orders/{created['id']}", headers=seller).json()["paid"] == "4.00"
 
 
 # ---------- shortages (UC-30) ----------

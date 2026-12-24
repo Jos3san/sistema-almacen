@@ -1,1 +1,10 @@
 @import 'tailwindcss';
+
+/* The colors of the store: blue for what you press, yellow to highlight.
+   Change them here and the whole app follows. Yellow is never a text color on
+   white (it cannot be read), and warnings stay amber and errors red. */
+@theme {
+  --color-brand: #1e40af;
+  --color-brand-dark: #1e3a8a;
+  --color-accent: #facc15;
+}

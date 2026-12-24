@@ -6,18 +6,16 @@ shows the CURRENT quantities: what was closed or cancelled is no longer
 charged (docs/03 rule 19).
 """
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from fpdf import FPDF
 
 from core.catalog.public import CustomerInfo
+from core.clock import LIMA
 from core.config import BusinessSettings
 from core.orders.schemas import OrderOut
 
-# Lima has no daylight saving time: UTC-5 all year. A fixed offset avoids
-# depending on the operating system's time zone files inside the image.
-LIMA = timezone(timedelta(hours=-5), "America/Lima")
 DELIVERY = {"PICKUP": "Recojo en tienda", "OWN_DELIVERY": "Reparto", "AGENCY": "Agencia"}
 PAYMENT = {"PENDING": "Pendiente", "PARTIAL": "Adelanto", "PAID": "Pagado"}
 

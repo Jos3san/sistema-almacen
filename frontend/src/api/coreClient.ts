@@ -4,7 +4,7 @@
  * Every request carries the access token of the current session. The token is
  * read on each call (getToken), so a renewed token is used at once.
  */
-import createClient from 'openapi-fetch'
+import createClient, { type Middleware } from 'openapi-fetch'
 
 import type { components, paths } from './core'
 
@@ -42,23 +42,18 @@ export function messageFor(status: number): string {
 }
 
 /**
- * The typed client of core, through the gateway (/api/core). Each request carries
- * the current token; with renewToken, a 401 renews the session and retries once.
+ * Puts the current token in each request; with renewToken, a 401 renews the session
+ * and retries once. Shared by the clients of core and auth.
  */
-export function createCoreClient(
+export function sessionMiddleware(
   getToken: () => string | null,
   /** Renews the session and returns the new token, or null if it ended. */
   renewToken?: () => Promise<string | null>,
-) {
-  const client = createClient<paths>({
-    baseUrl: new URL('/api/core', window.location.origin).href,
-    // Read fetch on every call, so tests can replace it.
-    fetch: (request) => globalThis.fetch(request),
-  })
+): Middleware {
   // A copy of each request, to send it again after renewing the token (its body
   // can be read only once).
   const copies = new WeakMap<Request, Request>()
-  client.use({
+  return {
     onRequest({ request }) {
       const token = getToken()
       if (token) request.headers.set('Authorization', `Bearer ${token}`)
@@ -75,7 +70,20 @@ export function createCoreClient(
       copy.headers.set('Authorization', `Bearer ${token}`)
       return globalThis.fetch(copy)
     },
+  }
+}
+
+/** The typed client of core, through the gateway (/api/core). */
+export function createCoreClient(
+  getToken: () => string | null,
+  renewToken?: () => Promise<string | null>,
+) {
+  const client = createClient<paths>({
+    baseUrl: new URL('/api/core', window.location.origin).href,
+    // Read fetch on every call, so tests can replace it.
+    fetch: (request) => globalThis.fetch(request),
   })
+  client.use(sessionMiddleware(getToken, renewToken))
   return client
 }
 

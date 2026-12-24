@@ -14,10 +14,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from core.catalog.api import router as catalog_router
 from core.db import get_engine
+from core.dispatch import repository as dispatch_repository
+from core.dispatch.api import router as dispatch_router
 from core.errors import BusinessRuleError, ConflictError, DomainError, NotFoundError
 from core.logging_config import configure_logging, request_id_var
 from core.orders import reservations
 from core.orders.api import router as orders_router
+from core.orders.hooks import register_dispatch_reader
 from core.security import guard
 from core.stock.api import router as stock_router
 from core.stock.public import register_reservation_hooks
@@ -30,10 +33,13 @@ app = FastAPI(title="core")
 app.include_router(catalog_router)
 app.include_router(stock_router)
 app.include_router(orders_router)
+app.include_router(dispatch_router)
 
 # The stock tells orders when stock comes in or falls below what is reserved,
 # without importing them (dependency inversion, docs/09 "Límites entre módulos").
 register_reservation_hooks(reservations)
+# In the same way, orders ask about their dispatches without importing them.
+register_dispatch_reader(dispatch_repository)
 
 _ERROR_STATUS = {
     NotFoundError: status.HTTP_404_NOT_FOUND,

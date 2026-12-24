@@ -5,18 +5,13 @@
  */
 import { useState } from 'react'
 
-import { unwrap } from '../api/coreClient'
+import { type Schemas, unwrap } from '../api/coreClient'
 import type { operations } from '../api/core'
 import { useCan, useCore } from '../api/useCore'
 import { useSession } from '../auth/context'
-import {
-  Card,
-  ErrorMessage,
-  Screen,
-  buttonClass,
-  inputClass,
-  secondaryButtonClass,
-} from '../components/Screen'
+import { Pager } from '../components/Pager'
+import { Card, ErrorMessage, Screen, buttonClass, inputClass } from '../components/Screen'
+import { showDay, todayInLima } from '../lib/delivery'
 import { ORDER_STATUS, PAYMENT_STATUS, money } from '../lib/orders'
 import { useDebounced } from '../lib/useDebounced'
 import { useLoad } from '../lib/useLoad'
@@ -30,6 +25,12 @@ type Status = NonNullable<
 const PAGE = 30
 const ONLY_MINE = 'orders.onlyMine' // only this yes/no is kept on the device
 
+/** Open and promised for a day that is over. */
+function isLate(order: Schemas['OrderSummaryOut']): boolean {
+  if (order.status === 'DELIVERED' || order.status === 'CANCELLED') return false
+  return order.delivery_date !== null && order.delivery_date < todayInLima()
+}
+
 export function OrdersPage() {
   const core = useCore()
   const can = useCan()
@@ -37,7 +38,13 @@ export function OrdersPage() {
   const userId = state.status === 'signedIn' ? state.session.user.id : null
   // What this device chose last; the first time, "mine" only for who creates orders
   // (a warehouse user would otherwise see an empty list).
+  // The home screen opens /pedidos?atrasados=1 from its "late orders" figure.
+  const [late, setLate] = useState(() =>
+    new URLSearchParams(window.location.search).has('atrasados'),
+  )
   const [onlyMine, setOnlyMine] = useState(() => {
+    // The owner's figure counts everybody's orders: the list must show the same ones.
+    if (late && can('report.view')) return false
     const stored = localStorage.getItem(ONLY_MINE)
     return stored === null ? can('order.create') : stored === 'yes'
   })
@@ -50,6 +57,7 @@ export function OrdersPage() {
     offset,
     seller_id: onlyMine && userId ? userId : undefined,
     status: status || undefined,
+    late: late || undefined,
     number: /^\d+$/.test(number) ? Number(number) : undefined,
   }
   const { data, error, loading } = useLoad(JSON.stringify(query), () =>
@@ -67,7 +75,7 @@ export function OrdersPage() {
           <button
             type="button"
             onClick={() => navigate('/pedidos/nuevo')}
-            className="text-sm font-medium text-slate-900"
+            className="text-sm font-medium text-white"
           >
             + Nuevo
           </button>
@@ -116,6 +124,17 @@ export function OrdersPage() {
         />
         Solo mis pedidos
       </label>
+      <label className="flex items-center gap-2 text-sm text-slate-700">
+        <input
+          type="checkbox"
+          checked={late}
+          onChange={(event) => {
+            setLate(event.target.checked)
+            setOffset(0)
+          }}
+        />
+        Solo atrasados
+      </label>
       <ErrorMessage message={error} />
       {loading && <p className="text-sm text-slate-500">Cargando…</p>}
       {!loading && orders.length === 0 && !error && (
@@ -159,6 +178,15 @@ export function OrdersPage() {
               <span className="rounded bg-slate-100 px-2 text-slate-700">
                 {PAYMENT_STATUS[order.payment_status]}
               </span>
+              {order.delivery_date && (
+                <span
+                  className={`rounded px-2 ${
+                    isLate(order) ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  Entregar {showDay(order.delivery_date)}
+                </span>
+              )}
               {order.has_shortage && (
                 <span className="rounded bg-amber-100 px-2 text-amber-800">Por conseguir</span>
               )}
@@ -166,29 +194,7 @@ export function OrdersPage() {
           </Card>
         </button>
       ))}
-      {total > PAGE && (
-        <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
-          <button
-            type="button"
-            disabled={offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - PAGE))}
-            className={secondaryButtonClass}
-          >
-            ← Más recientes
-          </button>
-          <span>
-            {offset + 1}–{offset + orders.length} de {total}
-          </span>
-          <button
-            type="button"
-            disabled={offset + PAGE >= total}
-            onClick={() => setOffset(offset + PAGE)}
-            className={secondaryButtonClass}
-          >
-            Anteriores →
-          </button>
-        </div>
-      )}
+      <Pager offset={offset} size={PAGE} shown={orders.length} total={total} onChange={setOffset} />
     </Screen>
   )
 }

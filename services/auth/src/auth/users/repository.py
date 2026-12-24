@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import delete, select, union
+from sqlalchemy import Select, delete, select, union
 from sqlalchemy.orm import Session
 
 from auth.users.models import (
@@ -111,16 +111,25 @@ def unknown_codes(session: Session, profiles: set[str], permissions: set[str]) -
     return (profiles - known_profiles) | (permissions - known_permissions)
 
 
-def active_user_with_permission_exists(session: Session, permission: str) -> bool:
-    """Tell whether any active user has the permission, by profile or directly."""
+def _active_with(permission: str) -> Select[tuple[User]]:
+    """Active users who have the permission, by profile or directly."""
     by_profile = (
         select(UserProfile.user_id)
         .join(ProfilePermission, ProfilePermission.profile_code == UserProfile.profile_code)
         .where(ProfilePermission.permission_code == permission)
     )
     direct = select(UserPermission.user_id).where(UserPermission.permission_code == permission)
-    query = select(User.id).where(User.active.is_(True), User.id.in_(union(by_profile, direct)))
-    return session.scalar(query.limit(1)) is not None
+    return select(User).where(User.active.is_(True), User.id.in_(union(by_profile, direct)))
+
+
+def active_user_with_permission_exists(session: Session, permission: str) -> bool:
+    """Tell whether any active user has the permission."""
+    return session.scalar(_active_with(permission).limit(1)) is not None
+
+
+def users_who_can(session: Session, permission: str) -> list[User]:
+    """Active users who have the permission, sorted by name."""
+    return list(session.scalars(_active_with(permission).order_by(User.name, User.id)))
 
 
 def list_profiles(session: Session) -> list[tuple[Profile, list[str]]]:

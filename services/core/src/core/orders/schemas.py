@@ -1,6 +1,6 @@
 """Request and response bodies of the orders API (docs/09). Quantities are whole numbers."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -43,6 +43,9 @@ class OrderCreate(_In):
     customer_id: int
     location_id: int = Field(description="Location the order is served from")
     delivery_mode: DeliveryMode
+    delivery_date: date | None = Field(
+        default=None, description="Day the customer expects it; empty: as soon as possible"
+    )
     notes: Notes | None = None
     lines: list[OrderLineIn] = Field(min_length=1, max_length=100)
 
@@ -53,6 +56,12 @@ class OrderCreate(_In):
         if len(ids) != len(set(ids)):
             raise ValueError("A presentation appears twice: use one line with the total")
         return self
+
+
+class OrderUpdate(_In):
+    """Reschedule an order. null removes the date: as soon as possible."""
+
+    delivery_date: date | None
 
 
 class LineQuantityIn(_In):
@@ -103,6 +112,7 @@ class OrderLineOut(BaseModel):
     reserved_quantity: int
     dispatched_quantity: int
     cancelled_quantity: int
+    rejected_quantity: int = Field(description="Part of cancelled: sent back at the delivery")
     shortage: int = Field(description="Units still to get (waiting for stock)")
     amount: Decimal = Field(description="unit_price x (base - cancelled) / factor")
 
@@ -126,6 +136,7 @@ class OrderSummaryOut(PaymentSummary):
     customer_name: str
     location_id: int
     delivery_mode: str
+    delivery_date: date | None
     status: str
     seller_name: str
     created_at: datetime
@@ -139,6 +150,18 @@ class OrderOut(OrderSummaryOut):
     seller_id: str
     updated_at: datetime
     lines: list[OrderLineOut]
+
+
+class OrdersSummaryOut(BaseModel):
+    """The figures of the home screen (RF-47). Money only for who sees reports."""
+
+    orders_today: int = Field(description="Created today, without the cancelled ones")
+    open_orders: int = Field(description="Neither delivered nor cancelled")
+    late_orders: int = Field(description="Open, with a delivery date before today")
+    collected_today: Decimal | None = Field(description="Needs report.view; null without it")
+    balance_due: Decimal | None = Field(
+        description="What customers owe in total. Needs report.view; null without it"
+    )
 
 
 class PaymentOut(BaseModel):

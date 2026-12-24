@@ -13,6 +13,11 @@ export type Route =
   | { name: 'orders' }
   | { name: 'newOrder' }
   | { name: 'order'; id: number }
+  | { name: 'ready' }
+  | { name: 'dispatchOrder'; id: number }
+  | { name: 'deliveries' }
+  | { name: 'delivery'; id: number }
+  | { name: 'toBuy' }
   | { name: 'notFound' }
 
 /** Turn an address into a screen. */
@@ -22,8 +27,17 @@ export function matchRoute(path: string): Route {
   if (clean === '/stock') return { name: 'stock' }
   if (clean === '/pedidos') return { name: 'orders' }
   if (clean === '/pedidos/nuevo') return { name: 'newOrder' }
-  const order = /^\/pedidos\/(\d+)$/.exec(clean)
-  if (order) return { name: 'order', id: Number(order[1]) }
+  if (clean === '/despachos') return { name: 'ready' }
+  if (clean === '/entregas') return { name: 'deliveries' }
+  if (clean === '/por-comprar') return { name: 'toBuy' }
+  const withId = /^\/(pedidos|despachos|entregas)\/(\d+)$/.exec(clean)
+  if (withId) {
+    const id = Number(withId[2])
+    if (withId[1] === 'pedidos') return { name: 'order', id }
+    // /despachos/12 is the ORDER 12, to dispatch it; /entregas/5 is the dispatch 5.
+    if (withId[1] === 'despachos') return { name: 'dispatchOrder', id }
+    return { name: 'delivery', id }
+  }
   return { name: 'notFound' }
 }
 

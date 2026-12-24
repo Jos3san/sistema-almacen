@@ -1,4 +1,4 @@
-"""HTTP endpoints of user management (HU-04). All of them need user.manage."""
+"""HTTP endpoints of user management (HU-04). They need user.manage, except the list of couriers."""
 
 import uuid
 from typing import Annotated
@@ -12,6 +12,7 @@ from auth.security import guard
 from auth.users import repository as repo
 from auth.users import service
 from auth.users.schemas import (
+    CourierOut,
     PasswordReset,
     PermissionOut,
     ProfileOut,
@@ -19,6 +20,8 @@ from auth.users.schemas import (
     UserOut,
     UserUpdate,
 )
+
+DELIVER = "dispatch.deliver"
 
 router = APIRouter(
     prefix="/v1",
@@ -31,12 +34,22 @@ router = APIRouter(
 
 DbSession = Annotated[Session, Depends(get_session)]
 Manager = Annotated[TokenClaims, Depends(guard.require(service.MANAGE))]
+Dispatcher = Annotated[TokenClaims, Depends(guard.require("dispatch.create"))]
 
 
 @router.get("/users")
 def list_users(_: Manager, session: DbSession) -> list[UserOut]:
     """Every user, active or not, sorted by name."""
     return service.list_users(session)
+
+
+@router.get("/couriers")
+def list_couriers(_: Dispatcher, session: DbSession) -> list[CourierOut]:
+    """Active users who can deliver, to choose one when dispatching (docs/06 D1.3).
+
+    Only id and name: whoever dispatches does not need their email or permissions.
+    """
+    return [CourierOut(id=u.id, name=u.name) for u in repo.users_who_can(session, DELIVER)]
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)

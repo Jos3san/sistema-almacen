@@ -36,6 +36,14 @@
 		respond "Not found" 404
 	}
 
+	# The logo of the business: a file outside the repository (infra/brand, ignored by Git).
+	handle /brand/logo.png {
+		root * /srv-brand
+		uri strip_prefix /brand
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+
 	# Everything else is the frontend (T-13), built into the gateway image.
 	handle {
 		root * /srv

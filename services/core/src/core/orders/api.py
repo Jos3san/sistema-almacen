@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from core.config import BusinessSettings, get_business_settings
 from core.db import get_session
-from core.orders import repository as repo
 from core.orders import service
 from core.orders.schemas import (
     CloseShortagesIn,
@@ -17,8 +16,10 @@ from core.orders.schemas import (
     OrderCreate,
     OrderLineIn,
     OrderOut,
+    OrdersSummaryOut,
     OrderStatus,
     OrderSummaryOut,
+    OrderUpdate,
     Page,
     PaymentIn,
     PaymentOut,
@@ -92,14 +93,24 @@ def list_orders(
     seller_id: Annotated[str | None, Query(max_length=64)] = None,
     customer_id: int | None = None,
     number: int | None = None,
+    late: Annotated[bool, Query(description="Only open ones, due before today")] = False,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Page[OrderSummaryOut]:
     """Orders, newest first, with total and payment status (UC-27)."""
     items, total = service.list_orders(
-        session, status_filter, seller_id, customer_id, number, limit, offset
+        session, status_filter, seller_id, customer_id, number, late, limit, offset
     )
     return Page[OrderSummaryOut](items=items, total=total)
+
+
+@router.get("/orders-summary", responses=_ERRORS)
+def get_orders_summary(user: Reader, session: DbSession, mine: bool = False) -> OrdersSummaryOut:
+    """Orders of today, open and late, for the home screen (RF-47).
+
+    mine counts only the orders of whoever asks. Money comes only with report.view.
+    """
+    return service.orders_summary(session, user, mine)
 
 
 @router.get("/orders/{order_id}", responses={**_ERRORS, 404: {"description": "Not found"}})
@@ -134,6 +145,14 @@ def get_sale_note(
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.patch("/orders/{order_id}", responses=_CHANGE_ERRORS)
+def reschedule_order(
+    order_id: int, body: OrderUpdate, user: Updater, session: DbSession
+) -> OrderOut:
+    """Change or remove the delivery date of an open order (RF-44)."""
+    return service.order_view(session, service.reschedule(session, user, order_id, body))
 
 
 @router.post("/orders/{order_id}/lines", responses=_CHANGE_ERRORS)
@@ -172,20 +191,41 @@ def cancel_order(order_id: int, user: Canceller, session: DbSession) -> OrderOut
         **_ERRORS,
         403: {"description": "Missing permission (a negative payment needs payment.correct)"},
         404: {"description": "The order does not exist"},
-        409: {"description": "The order is cancelled"},
+        200: {"model": PaymentOut, "description": "Already saved with this Idempotency-Key"},
+        409: {"description": "The order is cancelled, or the key belongs to another payment"},
     },
 )
-def add_payment(order_id: int, body: PaymentIn, user: Cashier, session: DbSession) -> PaymentOut:
-    """Register money received (UC-20). A negative amount returns money: owner only."""
+def add_payment(
+    order_id: int,
+    body: PaymentIn,
+    user: Cashier,
+    session: DbSession,
+    response: Response,
+    idempotency_key: Annotated[
+        UUID,
+        Header(
+            alias="Idempotency-Key",
+            description="A new UUID per payment, created by the app; repeat it on retries",
+        ),
+    ],
+) -> PaymentOut:
+    """Register money received (UC-20). A negative amount returns money: owner only.
+
+    A courier only reaches the orders they deliver. Retrying with the same
+    Idempotency-Key returns the same payment (200), never a second one.
+    """
     if body.amount < 0 and not user.has("payment.correct"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "A negative payment needs payment.correct")
-    return service.add_payment(session, user, order_id, body)
+    payment, created = service.add_payment(session, user, order_id, body, idempotency_key)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return payment
 
 
-@router.get("/orders/{order_id}/payments", responses=_ERRORS)
-def list_payments(order_id: int, _: Cashier, session: DbSession) -> list[PaymentOut]:
-    """Payments of an order, oldest first."""
-    return repo.payments_of(session, order_id)
+@router.get("/orders/{order_id}/payments", responses={**_ERRORS, 404: {"description": "Not found"}})
+def list_payments(order_id: int, user: Cashier, session: DbSession) -> list[PaymentOut]:
+    """Payments of an order, oldest first. A courier: only of the orders they deliver."""
+    return service.list_payments(session, user, order_id)
 
 
 @router.get("/shortages", responses=_ERRORS)
