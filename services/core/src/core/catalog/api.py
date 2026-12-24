@@ -256,6 +256,12 @@ def create_customer(body: CustomerCreate, user: CustomerManager, session: DbSess
     return service.create_customer(session, user, body)
 
 
+@router.get("/customers/{customer_id}", responses=_ERRORS)
+def get_customer(customer_id: int, _: CustomerManager, session: DbSession) -> CustomerOut:
+    """One customer, active or not."""
+    return service.get_customer(session, customer_id)
+
+
 @router.patch("/customers/{customer_id}", responses=_ERRORS)
 def update_customer(
     customer_id: int, body: CustomerUpdate, user: CustomerManager, session: DbSession
@@ -293,6 +299,12 @@ def search_suppliers(
 def create_supplier(body: SupplierCreate, user: SupplierManager, session: DbSession) -> SupplierOut:
     """Create a supplier. The RUC (11 digits) cannot repeat or change later."""
     return service.create_supplier(session, user, body)
+
+
+@router.get("/suppliers/{supplier_id}", responses=_ERRORS)
+def get_supplier(supplier_id: int, _: SupplierManager, session: DbSession) -> SupplierOut:
+    """One supplier, active or not."""
+    return service.get_supplier(session, supplier_id)
 
 
 @router.patch("/suppliers/{supplier_id}", responses=_ERRORS)

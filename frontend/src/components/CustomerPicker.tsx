@@ -1,10 +1,18 @@
 /** Find the customer of an order, or create one on the spot (UC-16 precondition, UC-07). */
-import { type FormEvent, useState } from 'react'
+import { useState } from 'react'
 
-import { CoreError, type Schemas, unwrap } from '../api/coreClient'
+import { type Schemas, unwrap } from '../api/coreClient'
 import { useCore } from '../api/useCore'
+import {
+  SAME_DOCUMENT,
+  customerBody,
+  customerDraft,
+  customerProblem,
+  saveError,
+} from '../lib/people'
 import { useDebounced } from '../lib/useDebounced'
 import { useLoad } from '../lib/useLoad'
+import { CustomerFields } from './CustomerFields'
 import { ErrorMessage, inputClass, secondaryButtonClass } from './Screen'
 
 type Customer = Schemas['CustomerOut']
@@ -100,20 +108,18 @@ function NewCustomer({
   onCancel: () => void
 }) {
   const core = useCore()
-  const [name, setName] = useState(initialName)
-  const [phone, setPhone] = useState('')
+  const [draft, setDraft] = useState(() => customerDraft(undefined, initialName))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const problem = customerProblem(draft)
 
-  async function submit(event: FormEvent) {
-    event.preventDefault()
+  async function save() {
     setSaving(true)
     setError(null)
     try {
-      const body = { name: name.trim(), phone: phone.trim() || null }
-      onCreated(await unwrap(core.POST('/v1/customers', { body })))
+      onCreated(await unwrap(core.POST('/v1/customers', { body: customerBody(draft) })))
     } catch (caught) {
-      setError((caught as CoreError).message)
+      setError(saveError(caught, SAME_DOCUMENT, true))
     } finally {
       setSaving(false)
     }
@@ -122,29 +128,14 @@ function NewCustomer({
   // A <div> and not a <form>: this sits inside the order's form, and forms cannot nest.
   return (
     <div className="space-y-2">
-      <input
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        placeholder="Nombre del cliente"
-        aria-label="Nombre del cliente"
-        maxLength={200}
-        className={inputClass}
-      />
-      <input
-        value={phone}
-        onChange={(event) => setPhone(event.target.value)}
-        placeholder="Teléfono (opcional)"
-        aria-label="Teléfono"
-        inputMode="tel"
-        maxLength={20}
-        className={inputClass}
-      />
+      <CustomerFields value={draft} onChange={setDraft} />
+      {draft.name.trim() && problem && <p className="text-sm text-amber-800">{problem}</p>}
       <ErrorMessage message={error} />
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={(event) => void submit(event)}
-          disabled={saving || !name.trim()}
+          onClick={() => void save()}
+          disabled={saving || problem !== null}
           className={secondaryButtonClass}
         >
           {saving ? 'Guardando…' : 'Guardar cliente'}

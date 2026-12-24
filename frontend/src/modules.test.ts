@@ -13,10 +13,11 @@ function menuOf(permissions: string[]) {
 }
 
 describe('visibleModules', () => {
-  it('a seller sees orders and the stock', () => {
-    expect(menuOf(['order.create', 'order.read', 'stock.read', 'payment.register'])).toEqual([
+  it('a seller sees orders, the stock and the customers', () => {
+    expect(menuOf(['order.create', 'order.read', 'stock.read', 'customer.manage'])).toEqual([
       ['Pedidos', ['Nuevo pedido', 'Lista de pedidos']],
       ['Almacén', ['Consultar stock']],
+      ['Personas', ['Clientes']],
     ])
   })
 
@@ -32,6 +33,12 @@ describe('visibleModules', () => {
     expect(menuOf(['stock.read', 'payment.register', 'dispatch.deliver'])).toEqual([
       ['Despachos', ['Entregas']],
       ['Almacén', ['Consultar stock']],
+    ])
+  })
+
+  it('the owner manages every kind of person', () => {
+    expect(menuOf(['customer.manage', 'supplier.manage', 'user.manage'])).toEqual([
+      ['Personas', ['Clientes', 'Proveedores', 'Usuarios']],
     ])
   })
 

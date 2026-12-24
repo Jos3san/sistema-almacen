@@ -115,7 +115,5 @@ Lee `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` y `BOOTSTRAP_ADMIN_PASSWORD`
 Los mismos que core: `uv sync`, `uv run pytest` (con Docker Desktop encendido), `uv run ruff format .`, `uv run ruff check .`, `uv run alembic revision -m "..."`.
 
 ## Pendientes
-- HU-06 (pantalla de login).
-- Cada usuario debería poder **cambiar su propia contraseña**: hoy la pone el dueño y la conoce, así que podría entrar como esa persona. Propuesto junto con HU-06.
-- `GET /users?perm=dispatch.deliver` para elegir repartidor (docs/06 D1.3): llega con los despachos (semana 7).
+- Cada usuario debería poder **cambiar su propia contraseña**: hoy la pone el dueño y la conoce, así que podría entrar como esa persona. Las pantallas de usuarios (23/12) ya permiten que el dueño genere una clave al azar, pero falta que la persona la cambie.
 - `logging_config.py` y el middleware de logs están copiados de core. Si un tercer servicio los necesita, pasan a una librería compartida (DRY, docs/06 D1.11); con dos copias, todavía es más simple así.

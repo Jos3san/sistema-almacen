@@ -69,7 +69,7 @@ erDiagram
 | `POST /catalog/import` con la plantilla (`dry_run=true` solo valida y devuelve el reporte de errores por fila) | `catalog.import` |
 | `GET`, `POST`, `PATCH /customers` | `customer.manage` |
 | `GET /suppliers` | `supplier.manage` o `stock.receive` |
-| `POST`, `PATCH /suppliers` | `supplier.manage` |
+| `GET /suppliers/{id}`, `POST`, `PATCH /suppliers` | `supplier.manage` |
 
 Cada endpoint protegido tiene tests de 401 (sin token) y 403 (sin permiso) (convención de CLAUDE.md).
 

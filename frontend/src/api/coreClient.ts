@@ -100,6 +100,8 @@ export async function unwrap<T>(
   } catch {
     throw new CoreError(0, messageFor(0))
   }
-  if (result.response.ok && result.data !== undefined) return result.data
-  throw new CoreError(result.response.status, messageFor(result.response.status))
+  const { data, response } = result
+  // 204 = done, with nothing to return (for example, unlocking a user).
+  if (response.ok && (data !== undefined || response.status === 204)) return data as T
+  throw new CoreError(response.status, messageFor(response.status))
 }

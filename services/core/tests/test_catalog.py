@@ -369,6 +369,21 @@ def test_search_customers_by_name_or_document(client, owner):
     assert everyone["total"] == 2
 
 
+def test_get_one_customer(client, owner, as_user):
+    """A customer opens by id even if inactive; 401/403 without permission, 404 if unknown."""
+    customer_id = client.post("/v1/customers", json={"name": "Ana"}, headers=owner).json()["id"]
+    path = f"/v1/customers/{customer_id}"
+    client.patch(path, json={"active": False}, headers=owner)
+
+    found = client.get(path, headers=as_user(SELLER))
+
+    assert found.status_code == 200
+    assert (found.json()["name"], found.json()["active"]) == ("Ana", False)
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=as_user(COURIER)).status_code == 403
+    assert client.get("/v1/customers/999", headers=owner).status_code == 404
+
+
 # ---------- suppliers (HU-13) ----------
 
 SUPPLIER = {"ruc": "20123456789", "business_name": "Distribuidora Ejemplo SAC"}
@@ -403,6 +418,17 @@ def test_supplier_ruc_cannot_be_changed(client, owner):
     )
 
     assert response.status_code == 422
+
+
+def test_get_one_supplier(client, owner, as_user):
+    """A supplier opens by id only with supplier.manage; 404 if it does not exist."""
+    supplier_id = client.post("/v1/suppliers", json=SUPPLIER, headers=owner).json()["id"]
+    path = f"/v1/suppliers/{supplier_id}"
+
+    assert client.get(path, headers=owner).json()["ruc"] == SUPPLIER["ruc"]
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=as_user(["stock.receive"])).status_code == 403
+    assert client.get("/v1/suppliers/999", headers=owner).status_code == 404
 
 
 def test_search_suppliers_by_name_or_ruc(client, owner):

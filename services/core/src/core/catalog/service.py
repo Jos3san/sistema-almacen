@@ -369,15 +369,21 @@ def create_customer(session: Session, user: TokenClaims, data: CustomerCreate) -
     return customer
 
 
+def get_customer(session: Session, customer_id: int) -> Customer:
+    """One customer, active or not."""
+    customer = session.get(Customer, customer_id)
+    if customer is None:
+        raise NotFoundError("The customer does not exist")
+    return customer
+
+
 def update_customer(
     session: Session, user: TokenClaims, customer_id: int, data: CustomerUpdate
 ) -> Customer:
     """Change a customer's data, document or status."""
     changes = _changes(data, required={"name", "active"})
     with _transaction(session):
-        customer = session.get(Customer, customer_id)
-        if customer is None:
-            raise NotFoundError("The customer does not exist")
+        customer = get_customer(session, customer_id)
         if changes.get("document_type") and repo.document_taken(
             session, changes["document_type"], changes["document_number"], exclude_id=customer_id
         ):
@@ -412,15 +418,21 @@ def create_supplier(session: Session, user: TokenClaims, data: SupplierCreate) -
     return supplier
 
 
+def get_supplier(session: Session, supplier_id: int) -> Supplier:
+    """One supplier, active or not."""
+    supplier = session.get(Supplier, supplier_id)
+    if supplier is None:
+        raise NotFoundError("The supplier does not exist")
+    return supplier
+
+
 def update_supplier(
     session: Session, user: TokenClaims, supplier_id: int, data: SupplierUpdate
 ) -> Supplier:
     """Change a supplier's name, contact, phone or status."""
     changes = _changes(data, required={"business_name", "active"})
     with _transaction(session):
-        supplier = session.get(Supplier, supplier_id)
-        if supplier is None:
-            raise NotFoundError("The supplier does not exist")
+        supplier = get_supplier(session, supplier_id)
         before = _snapshot(supplier, _SUPPLIER_FIELDS)
         for name, value in changes.items():
             setattr(supplier, name, value)

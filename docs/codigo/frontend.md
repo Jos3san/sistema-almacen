@@ -2,7 +2,7 @@
 
 Explicación en español de la aplicación web (T-13, HU-06; docs/06 D1.2 y D1.3). Se actualiza **en el mismo Pull Request** que cambia `frontend/`.
 
-Última actualización: 08/12/2026 · Semana 6 (pantallas del celular: stock, nuevo pedido, lista y detalle con la nota de venta; arreglos de la revisión del 08/12).
+Última actualización: 23/12/2026 · Semana 7 (despachos, menú por módulos y pantallas de Personas).
 
 ## Qué es
 La página que usan el dueño, los vendedores y los repartidores, primero en el celular. Es una **SPA** (*single page application*): el navegador descarga una sola vez el HTML, el JavaScript y el CSS, y después solo habla con la API.
@@ -49,12 +49,20 @@ frontend/
     │   ├── PaymentForm.tsx     registrar un pago (en el pedido y en la entrega)
     │   ├── CourierSelect.tsx · ReceiptFields.tsx   repartidor y comprobante
     │   ├── Pager.tsx           botones de página de una lista larga
+    │   ├── Directory.tsx       lista con buscador, páginas e inactivos (clientes y proveedores)
+    │   ├── CustomerFields.tsx  los datos de un cliente (en su ficha y dentro de un pedido)
+    │   ├── AccessFields.tsx    perfiles y permisos adicionales de un usuario
+    │   ├── PasswordField.tsx   contraseña escrita o generada
+    │   ├── ActiveSwitch.tsx · Field.tsx   desactivar un registro; etiqueta sobre su campo
     │   ├── CustomerPicker.tsx  buscar el cliente o crearlo ahí mismo
     │   └── ProductPicker.tsx   buscar un producto para agregarlo al pedido
     ├── lib/
     │   ├── orders.ts       reglas de la vista previa del pedido: escala de precio, reserva, montos
     │   ├── delivery.ts     día de Lima, grupos por urgencia y enlace a Google Maps
     │   ├── receipt.ts      boleta o factura: completa, vacía o a medias
+    │   ├── people.ts       reglas de los formularios de clientes y proveedores, y enviar solo lo que cambió
+    │   ├── users.ts        reglas del formulario de usuarios (perfiles y permisos)
+    │   ├── password.ts     contraseña inicial al azar
     │   ├── useLoad.ts      cargar datos de una pantalla (ver abajo)
     │   ├── useDebounced.ts esperar a que la persona deje de escribir antes de buscar
     │   ├── forms.ts        Enter en un campo no envía el formulario
@@ -134,6 +142,25 @@ Todas se probaron en el navegador a 360 px con un usuario y datos ficticios (08/
 - **Despachar** (`/despachos/12`, el número es del pedido): envía las cantidades que la persona ve. Si no llega respuesta, solo permite reintentar igual, con la misma clave.
 - **Entrega** (`/entregas/5`, el número es del despacho): salir, registrar la entrega con lo rechazado en unidades, y cobrar.
 - **Google Maps** es un enlace: sin clave, sin costo. Google recibe solo la dirección. No aparece en los pedidos por agencia, porque la dirección es la del cliente y no la de la agencia.
+
+### Personas: clientes, proveedores y usuarios (23/12)
+| Dirección | Pantalla | Permiso |
+| --- | --- | --- |
+| `/clientes`, `/clientes/nuevo`, `/clientes/12` | Buscar, crear y editar clientes | `customer.manage` |
+| `/proveedores`, `/proveedores/nuevo`, `/proveedores/3` | Igual, para proveedores. El RUC queda fijo después de crear | `supplier.manage` |
+| `/usuarios`, `/usuarios/nuevo`, `/usuarios/<uuid>` | Crear usuarios, darles perfiles y permisos, nueva contraseña, desbloquear | `user.manage` |
+
+| Decisión | Por qué |
+| --- | --- |
+| Se envía **solo lo que cambió** (`changedFields`) | Si dos personas editan al mismo cliente, guardar un teléfono no deshace la dirección que la otra acaba de corregir |
+| Nada se borra: se **desactiva** | Los pedidos viejos siguen apuntando a esa persona. Se puede volver a activar |
+| La contraseña inicial se **genera al azar** y se muestra una sola vez | El sistema guarda solo su *hash* (una huella que no se puede revertir). No usa letras que se confunden en papel (`0`/`o`, `1`/`l`) |
+| Un permiso adicional que el perfil ya incluye deja de ser adicional (`toggleProfile`) | Si no, al quitar el perfil más adelante la persona conservaría ese permiso sin que nadie lo note |
+| No puedes desactivarte a ti mismo desde la pantalla | Te quedarías fuera. La API además impide quedarse sin ningún administrador |
+| Si no llega la respuesta al **crear**, pide revisar la lista antes de reintentar | Un cliente sin documento podría quedar duplicado. Al editar no hace falta: guardar dos veces deja los mismos datos |
+| Respuestas `204` (sin contenido) | `unwrap` las acepta como éxito: así responden "desbloquear" y "cambiar contraseña" |
+
+Los formularios revisan los datos antes de enviar (DNI de 8 dígitos, RUC de 11, contraseña de 12 caracteres), pero es una ayuda: **quien decide es la API**.
 
 ### Colores y logo (23/12)
 Los colores de la tienda están en un solo lugar, `src/index.css`: `brand` (azul: cabecera y botones), `brand-dark` (al presionar) y `accent` (amarillo: franjas y bordes). El amarillo **no se usa para texto**, porque sobre blanco no se lee. Las advertencias siguen en ámbar y los errores en rojo.
