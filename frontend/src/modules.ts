@@ -39,6 +39,9 @@ export const MODULES: Module[] = [
     options: [
       { label: 'Consultar stock', path: '/stock', permissions: ['stock.read'] },
       { label: 'Por comprar', path: '/por-comprar', permissions: ['report.view'] },
+      { label: 'Productos y precios', path: '/productos', permissions: ['catalog.manage'] },
+      { label: 'Categorías y marcas', path: '/categorias', permissions: ['catalog.manage'] },
+      { label: 'Ubicaciones', path: '/ubicaciones', permissions: ['location.manage'] },
     ],
   },
   {

@@ -13,6 +13,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from core.catalog.api import router as catalog_router
+from core.catalog.hooks import register_stock_reader
 from core.db import get_engine
 from core.dispatch import repository as dispatch_repository
 from core.dispatch.api import router as dispatch_router
@@ -22,6 +23,7 @@ from core.orders import reservations
 from core.orders.api import router as orders_router
 from core.orders.hooks import register_dispatch_reader
 from core.security import guard
+from core.stock import repository as stock_repository
 from core.stock.api import router as stock_router
 from core.stock.public import register_reservation_hooks
 
@@ -40,6 +42,8 @@ app.include_router(dispatch_router)
 register_reservation_hooks(reservations)
 # In the same way, orders ask about their dispatches without importing them.
 register_dispatch_reader(dispatch_repository)
+# And the catalog asks whether there is stock before deactivating something.
+register_stock_reader(stock_repository)
 
 _ERROR_STATUS = {
     NotFoundError: status.HTTP_404_NOT_FOUND,

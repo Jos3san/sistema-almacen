@@ -157,6 +157,11 @@ def get_minimum_stock(session: Session, product_id: int, location_id: int) -> Mi
     return session.get(MinimumStock, (product_id, location_id))
 
 
+def minimums_of(session: Session, product_id: int) -> list[MinimumStock]:
+    """Every alert threshold of a product, one per location that has it."""
+    return list(session.scalars(select(MinimumStock).where(MinimumStock.product_id == product_id)))
+
+
 def document_taken(
     session: Session, document_type: str, document_number: str, exclude_id: int | None = None
 ) -> bool:

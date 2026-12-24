@@ -239,6 +239,8 @@ Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usa
 
 **Dependencia invertida (stock ↔ pedidos):** cuando entra stock, el stock tiene que avisar a pedidos; pero pedidos ya usa el stock, y si el stock importara pedidos habría un ciclo. Entonces el stock **define lo que necesita** (`ReservationHooks` en `stock/public.py`: dos funciones) y pedidos lo cumple en `reservations.py`. `main.py` los conecta al arrancar con `register_reservation_hooks(reservations)`. El stock sigue sin conocer a pedidos: import-linter lo comprueba.
 
+**Lo mismo entre catálogo y stock** (23/12): antes de desactivar un producto o una ubicación, el catálogo pregunta si queda stock. Declara la pregunta en `catalog/hooks.py` (`StockReader`) y `main.py` conecta el stock. Si nadie la conectara, falla con un error en vez de esconder unidades en silencio.
+
 | Cuándo | Qué pasa con las reservas |
 | --- | --- |
 | Entra stock (ingreso, transferencia de llegada, ajuste positivo) | `apply_movements` llama a `fill_shortages`: las líneas que esperan reciben, **del pedido más antiguo al más nuevo** (RF-42) |

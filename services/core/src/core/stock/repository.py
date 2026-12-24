@@ -54,6 +54,13 @@ def location_has_stock(session: Session, location_id: int) -> bool:
     )
 
 
+def product_has_stock(session: Session, product_id: int) -> bool:
+    """Tell whether the product has physical stock in any location."""
+    return session.scalar(
+        select(exists().where(StockBalance.product_id == product_id, StockBalance.physical != 0))
+    )
+
+
 def has_initial_count(session: Session, location_id: int) -> bool:
     """Tell whether the location already loaded its initial inventory (rule 16)."""
     return session.scalar(

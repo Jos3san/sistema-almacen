@@ -42,6 +42,12 @@ describe('visibleModules', () => {
     ])
   })
 
+  it('the owner manages the catalog and the locations', () => {
+    expect(menuOf(['catalog.manage', 'location.manage'])).toEqual([
+      ['Almacén', ['Productos y precios', 'Categorías y marcas', 'Ubicaciones']],
+    ])
+  })
+
   it('without permissions there is no module', () => {
     expect(menuOf([])).toEqual([])
   })
