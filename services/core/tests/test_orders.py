@@ -116,7 +116,7 @@ def receive(client, headers, world, lines, location="store"):
             "document_number": "F001-1",
             "lines": [{"presentation_id": world[key], "quantity": q} for key, q in lines],
         },
-        headers=headers,
+        headers={**headers, "Idempotency-Key": str(uuid4())},
     )
     assert response.status_code == 201, response.text
 
@@ -298,7 +298,7 @@ def test_a_transfer_in_also_fills_shortages(client, owner, seller, world):
             "to_location_id": world["store"],
             "lines": [{"product_id": world["pencil"], "quantity": 6}],
         },
-        headers=owner,
+        headers={**owner, "Idempotency-Key": str(uuid4())},
     )
 
     body = client.get(f"/v1/orders/{created['id']}", headers=seller).json()
@@ -321,7 +321,7 @@ def test_a_loss_below_reserved_takes_from_the_newest_order(
             "reason": "LOSS",
             "lines": [{"product_id": world["pencil"], "quantity": -5}],
         },
-        headers=owner,
+        headers={**owner, "Idempotency-Key": str(uuid4())},
     ).json()
 
     approved = client.post(f"/v1/adjustments/{adjustment['id']}/approve", headers=owner)
@@ -457,7 +457,7 @@ def test_absurd_quantities_are_refused_not_a_server_error(client, owner, seller,
             "document_number": "F001-9",
             "lines": [{"presentation_id": pallet_id, "quantity": 101}],
         },
-        headers=owner,
+        headers={**owner, "Idempotency-Key": str(uuid4())},
     )
 
     assert too_many.status_code == 422
@@ -476,7 +476,7 @@ def test_open_box_does_not_sell_loose_what_fits_no_presentation(client, owner, s
             "reason": "COUNT",
             "lines": [{"product_id": world["notebook"], "quantity": -7}],
         },
-        headers=owner,
+        headers={**owner, "Idempotency-Key": str(uuid4())},
     )
     adjustments = client.get("/v1/adjustments", headers=owner).json()["items"]
     client.post(f"/v1/adjustments/{adjustments[0]['id']}/approve", headers=owner)

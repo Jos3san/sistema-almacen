@@ -79,7 +79,7 @@ class ProductInfo:
     name: str
     base_unit: str
     active: bool
-    presentations: tuple[tuple[str, int], ...]  # (name, factor), largest factor first
+    presentations: tuple[tuple[int, str, int], ...]  # (id, name, factor), largest first
 
 
 @dataclass(frozen=True)
@@ -115,8 +115,8 @@ class CodeMatch:
 
 def _product_info(product: Product) -> ProductInfo:
     presentations = sorted(
-        ((p.name, p.factor) for p in product.presentations if p.active),
-        key=lambda item: -item[1],
+        ((p.id, p.name, p.factor) for p in product.presentations if p.active),
+        key=lambda item: -item[2],
     )
     return ProductInfo(
         product.id, product.sku, product.name, product.base_unit, product.active,
@@ -160,6 +160,19 @@ def describe_presentations(
         select(Presentation.id, Product.sku, Product.name, Presentation.name)
         .join(Product, Product.id == Presentation.product_id)
         .where(Presentation.id.in_(ids))
+    )
+    return {row[0]: (row[1], row[2], row[3]) for row in rows}
+
+
+def describe_products(
+    session: Session, product_ids: Iterable[int]
+) -> dict[int, tuple[str, str, str]]:
+    """{product_id: (SKU, name, base unit)} in one query, active or not, for lists."""
+    ids = set(product_ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(Product.id, Product.sku, Product.name, Product.base_unit).where(Product.id.in_(ids))
     )
     return {row[0]: (row[1], row[2], row[3]) for row in rows}
 
@@ -235,6 +248,24 @@ def active_locations(session: Session) -> list[LocationInfo]:
     ]
 
 
+def location_names(session: Session, location_ids: Iterable[int]) -> dict[int, str]:
+    """{location_id: name} in one query, active or not, for lists."""
+    ids = set(location_ids)
+    if not ids:
+        return {}
+    rows = session.execute(select(Location.id, Location.name).where(Location.id.in_(ids)))
+    return {location_id: name for location_id, name in rows}
+
+
+def supplier_names(session: Session, supplier_ids: Iterable[int]) -> dict[int, str]:
+    """{supplier_id: business name} in one query, active or not, for lists."""
+    ids = set(supplier_ids)
+    if not ids:
+        return {}
+    rows = session.execute(select(Supplier.id, Supplier.business_name).where(Supplier.id.in_(ids)))
+    return {supplier_id: name for supplier_id, name in rows}
+
+
 def supplier_is_active(session: Session, supplier_id: int) -> bool:
     """Tell whether the supplier exists and is active."""
     supplier = session.get(Supplier, supplier_id)
@@ -286,14 +317,17 @@ __all__ = [
     "active_locations",
     "customer_names",
     "describe_presentations",
+    "describe_products",
     "find_by_codes",
     "get_customer",
     "get_location",
     "get_presentation",
     "get_product",
     "every_minimum",
+    "location_names",
     "minimum_stock",
     "presentations_of",
     "search_products",
     "supplier_is_active",
+    "supplier_names",
 ]

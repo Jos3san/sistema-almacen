@@ -1,4 +1,4 @@
-/** Search a product to add to an order; returns it with its prices and its stock. */
+/** Search a product for an order or a stock document; returns it with its prices and stock. */
 import { useState } from 'react'
 
 import { CoreError, type Schemas, unwrap } from '../api/coreClient'
@@ -13,8 +13,11 @@ export type ProductStock = Schemas['ProductStockOut']
 
 export function ProductPicker({
   onPick,
+  forSale = true,
 }: {
   onPick: (product: Product, stock: ProductStock) => void
+  /** Only products with a price. Goods can be received before having one. */
+  forSale?: boolean
 }) {
   const core = useCore()
   const [text, setText] = useState('')
@@ -37,7 +40,7 @@ export function ProductPicker({
           params: { path: { product_id: stock.product_id } },
         }),
       )) as Product
-      if (!product.presentations.some(sellable)) {
+      if (forSale && !product.presentations.some(sellable)) {
         setPickError('Este producto no tiene precio todavía: no se puede vender.')
         return
       }

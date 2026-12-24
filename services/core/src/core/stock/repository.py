@@ -1,12 +1,21 @@
 """Database queries of the stock module. Locking lives here; rules live in the service."""
 
 from collections.abc import Iterable
+from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import exists, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
-from core.stock.models import Adjustment, StockBalance, StockMovement
+from core.stock.models import (
+    Adjustment,
+    BoxOpening,
+    Receipt,
+    StockBalance,
+    StockMovement,
+    Transfer,
+)
 
 
 def lock_balances(
@@ -109,6 +118,32 @@ def get_adjustment_for_update(session: Session, adjustment_id: int) -> Adjustmen
         .options(selectinload(Adjustment.lines))
         .with_for_update(of=Adjustment)
     )
+
+
+def by_key[M: (Receipt, Transfer, Adjustment, BoxOpening)](
+    session: Session, model: type[M], key: UUID
+) -> M | None:
+    """The document created with this Idempotency-Key, if any."""
+    query = select(model).where(model.idempotency_key == key)
+    if model is not BoxOpening:  # the only one without lines
+        query = query.options(selectinload(model.lines))
+    return session.scalar(query)
+
+
+def list_box_openings(
+    session: Session, since: datetime | None, limit: int, offset: int
+) -> tuple[list[BoxOpening], int]:
+    """Notices of opened boxes, newest first, optionally only from a moment on."""
+    conditions = [] if since is None else [BoxOpening.opened_at >= since]
+    total = session.scalar(select(func.count(BoxOpening.id)).where(*conditions))
+    page = session.scalars(
+        select(BoxOpening)
+        .where(*conditions)
+        .order_by(BoxOpening.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(page), total or 0
 
 
 def list_documents(

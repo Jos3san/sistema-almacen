@@ -52,6 +52,10 @@ class ReceiptLineOut(_Out):
     quantity: int
     factor: int
     base_quantity: int
+    sku: str
+    product_name: str
+    presentation_name: str
+    base_unit: str
 
 
 class ReceiptOut(_Out):
@@ -59,7 +63,9 @@ class ReceiptOut(_Out):
 
     id: int
     location_id: int
+    location_name: str
     supplier_id: int
+    supplier_name: str
     document_number: str
     received_at: datetime
     user_name: str
@@ -98,6 +104,9 @@ class TransferLineOut(_Out):
 
     product_id: int
     base_quantity: int
+    sku: str
+    product_name: str
+    base_unit: str
 
 
 class TransferOut(_Out):
@@ -105,7 +114,9 @@ class TransferOut(_Out):
 
     id: int
     from_location_id: int
+    from_location_name: str
     to_location_id: int
+    to_location_name: str
     transferred_at: datetime
     user_name: str
     notes: str | None
@@ -143,6 +154,9 @@ class AdjustmentLineOut(_Out):
 
     product_id: int
     quantity: int
+    sku: str
+    product_name: str
+    base_unit: str
 
 
 class AdjustmentOut(_Out):
@@ -150,6 +164,7 @@ class AdjustmentOut(_Out):
 
     id: int
     location_id: int
+    location_name: str
     reason: str
     status: str
     requested_by_name: str
@@ -158,6 +173,29 @@ class AdjustmentOut(_Out):
     decided_at: datetime | None
     notes: str | None
     lines: list[AdjustmentLineOut]
+
+
+class BoxOpeningCreate(_In):
+    """Closed boxes someone opened. It is a notice: the stock does not change."""
+
+    presentation_id: int
+    location_id: int
+    quantity: int = Field(1, ge=1, le=1000, description="How many boxes, not units")
+
+
+class BoxOpeningOut(_Out):
+    """Who opened a box, when and where."""
+
+    id: int
+    presentation_id: int
+    location_id: int
+    location_name: str
+    quantity: int
+    sku: str
+    product_name: str
+    presentation_name: str
+    opened_at: datetime
+    user_name: str
 
 
 class InitialInventoryReport(BaseModel):
@@ -190,18 +228,24 @@ class LocationStockOut(BaseModel):
     available: int
     minimum: int | None
     below_minimum: bool
-    equivalence: str = Field(
-        description='Available stock in presentations, e.g. "3 CAJA + 5 UNIDAD"'
-    )
+
+
+class StockPresentationOut(BaseModel):
+    """A way to count the product (CAJA of 12). The app shows the stock with them."""
+
+    id: int
+    name: str
+    factor: int
 
 
 class ProductStockOut(BaseModel):
-    """A product with its stock in each active location."""
+    """A product with its stock in each active location, in base units."""
 
     product_id: int
     sku: str
     name: str
     base_unit: str
+    presentations: list[StockPresentationOut]
     locations: list[LocationStockOut]
 
 

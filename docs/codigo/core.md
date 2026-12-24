@@ -147,7 +147,7 @@ Diseño completo y decisiones del 02/12 en **docs/09-modelo-fisico.md** (secció
 | --- | --- | --- |
 | `models.py` | Tablas | `StockBalance` (saldo por producto y ubicación: físico y reservado; `available` = físico − reservado), `StockMovement` (el kardex), `Receipt`/`ReceiptLine`, `Transfer`/`TransferLine`, `Adjustment`/`AdjustmentLine` |
 | `repository.py` | Consultas | `lock_balances` crea el saldo si no existe y lo **bloquea** con `SELECT ... FOR UPDATE`, siempre ordenado por (producto, ubicación); kardex paginado (lo más nuevo primero); suma de movimientos; listas de documentos |
-| `service.py` | Reglas | `apply_movements`, `create_receipt`, `create_transfer`, `request_adjustment`, `decide_adjustment`, `equivalence` y `stock_view` |
+| `service.py` | Reglas | `apply_movements`, `create_receipt`, `create_transfer`, `request_adjustment`, `decide_adjustment`, `notify_opening` y `stock_view` |
 | `schemas.py` | Entrada y salida | Cantidades enteras; la transferencia exige ubicaciones distintas; el ajuste no acepta 0; el motivo es `LOSS`, `DAMAGE` o `COUNT` |
 | `api.py` | HTTP | Endpoints y permisos (ver "Rutas disponibles") |
 
@@ -198,7 +198,7 @@ Si alguien rompe un límite, `uv run lint-imports` falla y el PR no se puede fus
 | Test | Qué comprueba |
 | --- | --- |
 | `test_stock_endpoints_need_their_permissions` | 401 sin token; 403 sin el permiso |
-| `test_receipt_adds_quantity_times_factor` | 3 CAJA + 5 UNIDAD = 41, equivalencia "3 CAJA + 5 UNIDAD" y una línea en el kardex |
+| `test_receipt_adds_quantity_times_factor` | 3 CAJA + 5 UNIDAD = 41, las presentaciones para mostrarlo y una línea en el kardex |
 | `test_transfer_moves_available_stock_between_locations` | Origen baja, destino sube, ambos en el kardex |
 | `test_transfer_cannot_move_more_than_available` | Mover más de lo disponible da 422 y nada cambia |
 | `test_adjustment_moves_stock_only_when_approved` | Pedir no mueve, aprobar sí, decidir dos veces da 409 |
@@ -208,6 +208,8 @@ Si alguien rompe un límite, `uv run lint-imports` falla y el PR no se puede fus
 | `test_balance_equals_the_sum_of_the_kardex` | Saldo = suma de movimientos (decisión 6) |
 | `test_the_kardex_cannot_be_edited_or_deleted` | `core_app` no puede hacer UPDATE ni DELETE en el kardex |
 | `test_the_database_rejects_negative_stock_even_without_the_code` | El `CHECK` de la base rechaza un saldo negativo |
+| `test_the_same_receipt_sent_at_once_enters_only_once` | 5 envíos idénticos **a la vez** con la misma clave: entra un solo ingreso y el stock sube una vez |
+| `test_opening_a_box_tells_the_owner_and_does_not_move_stock` | Avisar que se abrió un cajón deja el nombre de quien avisa y **no toca** ni el saldo ni el kardex |
 | `test_concurrent_transfers_never_oversell` | 10 transferencias de 1 unidad **a la vez** con solo 5 disponibles: exactamente 5 pasan y el saldo final es exacto |
 
 **Por qué importa el test de concurrencia:** sin el bloqueo, dos vendedores podrían ver "queda 1" al mismo tiempo y llevarse los dos esa misma unidad. El test usa 10 hilos (`ThreadPoolExecutor`), cada uno con su propia conexión, contra un PostgreSQL real: si alguien quitara el `FOR UPDATE`, fallaría.
@@ -238,6 +240,10 @@ Fuera del módulo: `core/numbering.py` (la tabla contador de la regla 12, la usa
 **El orden de los bloqueos**, en todo core: **saldos → contador → pedido → líneas**. La regla que lo hace seguro: *quien toca las líneas de un producto en una ubicación tiene antes el saldo de ese producto*. Por eso modificar, cerrar o anular un pedido primero lee sus productos sin bloquear, bloquea sus saldos y **después** el pedido. Si entre medio alguien le agregó otro producto, responde 409 y el vendedor reintenta.
 
 **Dependencia invertida (stock ↔ pedidos):** cuando entra stock, el stock tiene que avisar a pedidos; pero pedidos ya usa el stock, y si el stock importara pedidos habría un ciclo. Entonces el stock **define lo que necesita** (`ReservationHooks` en `stock/public.py`: dos funciones) y pedidos lo cumple en `reservations.py`. `main.py` los conecta al arrancar con `register_reservation_hooks(reservations)`. El stock sigue sin conocer a pedidos: import-linter lo comprueba.
+
+**Un documento, una sola vez** (24/12): `_once()` en `stock/service.py` envuelve la creación de ingresos, transferencias y ajustes. Busca la `Idempotency-Key`; si ya existe, devuelve ese documento. Si dos envíos llegan juntos, el `UNIQUE` de la base deja pasar uno y el otro recibe el mismo documento. Las listas devuelven también los **nombres** (`receipt_views` y similares), pedidos al catálogo en pocas consultas y no una por línea.
+
+**Cajón abierto** (24/12, RF-49): `notify_opening()` solo guarda el aviso. No compara con el stock: si el saldo está mal, el aviso le sirve todavía más al dueño. Rechaza la unidad base, porque no hay nada que abrir.
 
 **Lo mismo entre catálogo y stock** (23/12): antes de desactivar un producto o una ubicación, el catálogo pregunta si queda stock. Declara la pregunta en `catalog/hooks.py` (`StockReader`) y `main.py` conecta el stock. Si nadie la conectara, falla con un error en vez de esconder unidades en silencio.
 
@@ -494,12 +500,14 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `GET`, `POST /v1/customers`, `GET`, `PATCH /v1/customers/{id}` | Búsqueda paginada / cliente | `customer.manage` | Semana 4 |
 | `POST /v1/catalog/import?dry_run=true` (archivo `.xlsx`) | Informe: creados, actualizados y errores por hoja y fila (200 o 422) | `catalog.import` (y `cost.view` si el archivo trae costos) | Semana 4 |
 | `GET /v1/suppliers` · `POST`, `GET /{id}`, `PATCH /v1/suppliers/{id}` | Búsqueda paginada / proveedor | Listar: `supplier.manage` o `stock.receive`; abrir y escribir: `supplier.manage` | Semana 4 |
-| `GET /v1/stock?q=&location_id=` | Físico, reservado, disponible, mínimo y equivalencia por ubicación | `stock.read` | Semana 5 |
+| `GET /v1/stock?q=&location_id=` | Físico, reservado, disponible y mínimo por ubicación, y las presentaciones del producto | `stock.read` | Semana 5 |
 | `GET /v1/kardex?product_id=&location_id=` | Movimientos, lo más nuevo primero | `kardex.read` | Semana 5 |
 | `GET`, `POST /v1/receipts` | Ingresos | `stock.receive` | Semana 5 |
 | `GET`, `POST /v1/transfers` | Transferencias | `stock.transfer` | Semana 5 |
 | `GET`, `POST /v1/adjustments` (`?status=PENDING`) | Ajustes propuestos | `adjustment.request` | Semana 5 |
 | `POST /v1/adjustments/{id}/approve` · `/reject` | El ajuste decidido | `adjustment.approve` | Semana 5 |
+| `POST /v1/box-openings` | Aviso de cajón abierto (no mueve stock) | `stock.read` | 24/12 |
+| `GET /v1/box-openings?today=` | Quién abrió qué, cuándo y dónde | `kardex.read` | 24/12 |
 | `POST /v1/locations/{id}/initial-inventory?dry_run=true` (archivo `.xlsx`) | Productos y unidades, o errores por fila (200, 409 o 422) | `inventory.initial_load` | Semana 5 |
 | `POST /v1/orders` (encabezado `Idempotency-Key`) | Pedido creado (201) o el mismo si se repite la clave (200) | `order.create` | Semana 6 |
 | `GET /v1/orders?status=&seller_id=&customer_id=&number=` · `GET /v1/orders/{id}` | Pedidos con total y estado de pago / un pedido con sus líneas | `order.read` | Semana 6 |

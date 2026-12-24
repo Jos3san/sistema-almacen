@@ -117,6 +117,10 @@ erDiagram
 | `transfers` + `transfer_lines` | `id`, `from_location_id`, `to_location_id`, `transferred_at`, `user_id`, `user_name`, `notes`. Línea: `transfer_id`, `product_id`, `base_quantity` | `from_location_id <> to_location_id`; `base_quantity >= 1` |
 | `adjustments` + `adjustment_lines` | `id`, `location_id`, `reason`, `status`, `requested_by_id`, `requested_by_name`, `requested_at`, `decided_by_id`, `decided_by_name`, `decided_at`, `notes`. Línea: `adjustment_id`, `product_id`, `quantity` (con signo) | `reason IN ('LOSS', 'DAMAGE', 'COUNT', 'INITIAL_COUNT')`; `status IN ('PENDING', 'APPROVED', 'REJECTED')`; `quantity <> 0`. **Un solo inventario inicial aprobado por ubicación** (índice único parcial sobre `location_id` donde `reason = 'INITIAL_COUNT' AND status = 'APPROVED'`, regla 16) |
 
+**Columna nueva (24/12):** `receipts`, `transfers` y `adjustments` tienen `idempotency_key` uuid, única. Un doble toque o un reintento con mala señal devuelve el documento ya guardado (200) y no mueve el stock otra vez. Está vacía en los documentos anteriores y en el inventario inicial, que ya solo se carga una vez.
+
+**Tabla nueva (24/12):** `box_openings` guarda los avisos de cajón abierto (RF-49): `id`, `presentation_id` → presentations, `location_id` → locations, `quantity` (> 0, en cajones), `idempotency_key` uuid única, `opened_at`, `user_id/name`. Solo se agregan filas (`REVOKE UPDATE, DELETE`). **No genera movimiento de stock**: un cajón de 12 docenas y 12 docenas sueltas son las mismas unidades.
+
 ### Cómo cambia el stock (un solo camino)
 Todo cambio pasa por **una única función del servicio de stock**, que en la misma transacción:
 1. Bloquea las filas de `stock_balances` involucradas con `SELECT ... FOR UPDATE`, **siempre en orden** (`product_id`, `location_id`) (regla 11). Si la fila no existe, la crea con 0 y la bloquea.
@@ -138,12 +142,14 @@ Si PostgreSQL detecta un bloqueo mutuo (*deadlock*, error `40P01`), la operació
 ### API del stock (`/api/core/v1/...`)
 | Endpoint | Permiso |
 | --- | --- |
-| `GET /stock` (búsqueda por nombre, SKU o código; por ubicación): físico, reservado, disponible, equivalencias (ej. 3 cajas + 5 unidades) y marca de stock bajo (UC-10, RNF-06 < 1 s) | `stock.read` |
+| `GET /stock` (búsqueda por nombre, SKU o código; por ubicación): físico, reservado, disponible, las presentaciones para mostrarlo en cajones y docenas, y marca de stock bajo (UC-10, RNF-06 < 1 s) | `stock.read` |
 | `GET /kardex?product_id=&location_id=` (paginado, del más nuevo al más viejo) | `kardex.read` |
-| `POST /receipts`, `GET /receipts` | `stock.receive` |
-| `POST /transfers`, `GET /transfers` | `stock.transfer` |
-| `POST /adjustments`, `GET /adjustments` | `adjustment.request` |
+| `POST /receipts` (con `Idempotency-Key`), `GET /receipts` | `stock.receive` |
+| `POST /transfers` (con `Idempotency-Key`), `GET /transfers` | `stock.transfer` |
+| `POST /adjustments` (con `Idempotency-Key`), `GET /adjustments` | `adjustment.request` |
 | `POST /adjustments/{id}/approve`, `POST /adjustments/{id}/reject` | `adjustment.approve` |
+| `POST /box-openings` (con `Idempotency-Key`): avisar que se abrió un cajón | `stock.read` |
+| `GET /box-openings` (`?today=true`: solo hoy, en Lima) | `kardex.read` |
 | `POST /locations/{id}/initial-inventory` (archivo `.xlsx`, `dry_run=true` por defecto) | `inventory.initial_load` |
 
 ### Límites entre módulos (DT-1, disparado al nacer stock)

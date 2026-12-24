@@ -73,6 +73,7 @@ Actualizados con la entrevista del 27/10/2026. Prioridad: **MVP** (diciembre 202
 | RF-28 | Exportar a Excel y PDF. | MVP |
 | RF-47 | Inicio con resumen según los permisos de cada usuario (23/12). | MVP |
 | RF-48 | Dashboard del dueño: ventas, cobros, por cobrar, stock bajo y más vendidos (23/12). | Con los reportes |
+| RF-49 | Avisar que se abrió un cajón cerrado: el dueño ve quién, cuándo y dónde. No cambia el stock (pedido del dueño, 24/12). | MVP |
 | RF-27 | Más vendidos, estimado de faltantes, sugerencia de compra (pedido de Jossan, 23/12). | Con los reportes |
 | RF-40 | Stock valorizado y ventas por vendedor. | Luego |
 
