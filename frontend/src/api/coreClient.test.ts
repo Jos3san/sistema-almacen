@@ -39,6 +39,15 @@ describe('unwrap', () => {
     await expect(unwrap(core.GET('/v1/locations'))).resolves.toEqual([{ id: 1 }])
   })
 
+  it('accepts an answer without content (204)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 204 })),
+    )
+    const core = createCoreClient(() => 'token')
+    await expect(unwrap(core.GET('/v1/locations'))).resolves.toBeUndefined()
+  })
+
   it.each([401, 403, 404, 409, 422, 500])('turns %i into a Spanish message', async (status) => {
     answer(status, { detail: 'english detail for developers' })
     const core = createCoreClient(() => 'token')

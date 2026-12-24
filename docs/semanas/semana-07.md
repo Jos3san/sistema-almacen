@@ -22,7 +22,9 @@ Diseño: `docs/09-modelo-fisico.md` (sección "Despachos"). Historias: `docs/07-
 - [ ] PR fusionado
 
 ## Pendiente
-- [ ] Pantallas de Personas y Almacén (etapa 2)
+- [x] Pantallas de Personas (etapa 2): clientes, proveedores y usuarios, probadas a 360 px y en computadora con datos ficticios
+- [ ] Que cada usuario cambie su propia contraseña (propuesta, por aprobar): hoy la pone el dueño y la conoce
+- [ ] Pantallas de Almacén (etapa 2)
 - [ ] Forma de subir los Excel del negocio
 - [ ] Decidir HU-30 (registro de despachos en papel): propuesta, después de producción
 - [ ] Preguntas al dueño: N-03 (servidor y dominio), H-9, y si devuelve parte de una docena se cobra en proporción
@@ -47,7 +49,7 @@ Son módulos de la **pantalla**. No cambian los servicios: usuarios sigue en aut
 | Etapa | Qué entra |
 | --- | --- |
 | 1. Menú y despachos | Menú por módulos; inicio con resumen (RF-47); pantallas de despachos con fecha de entrega (RF-44) y Google Maps (RF-45). **Hecha el 23/12** |
-| 2. Personas y Almacén | Pantallas necesarias para que el negocio cargue sus datos |
+| 2. Personas y Almacén | Pantallas necesarias para que el negocio cargue sus datos. **Personas hecha el 23/12** |
 | 3. Producción | Servidor, HTTPS, backups y monitor |
 | 4. Finanzas y reportes | Dashboard del dueño (RF-48), más vendidos y sugerencia de compra (RF-27) |
 

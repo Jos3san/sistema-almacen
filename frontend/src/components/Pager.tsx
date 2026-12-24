@@ -1,4 +1,4 @@
-/** "Newer" and "older" buttons under a long list. Hidden when everything fits in a page. */
+/** "Newer" and "older" (or "previous" and "next") buttons under a long list. Hidden when everything fits in a page. */
 import { secondaryButtonClass } from './Screen'
 
 export function Pager({
@@ -7,6 +7,7 @@ export function Pager({
   shown,
   total,
   onChange,
+  labels = ['Más recientes', 'Anteriores'],
 }: {
   offset: number
   size: number
@@ -14,6 +15,8 @@ export function Pager({
   shown: number
   total: number
   onChange: (offset: number) => void
+  /** The back and forward buttons; the default is for lists sorted by date. */
+  labels?: [string, string]
 }) {
   if (total <= size) return null
   return (
@@ -24,7 +27,7 @@ export function Pager({
         onClick={() => onChange(Math.max(0, offset - size))}
         className={secondaryButtonClass}
       >
-        ← Más recientes
+        ← {labels[0]}
       </button>
       <span>
         {offset + 1}–{offset + shown} de {total}
@@ -35,7 +38,7 @@ export function Pager({
         onClick={() => onChange(offset + size)}
         className={secondaryButtonClass}
       >
-        Anteriores →
+        {labels[1]} →
       </button>
     </div>
   )

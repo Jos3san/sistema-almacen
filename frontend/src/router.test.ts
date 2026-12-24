@@ -16,11 +16,23 @@ describe('matchRoute', () => {
     ['/entregas', { name: 'deliveries' }],
     ['/entregas/5', { name: 'delivery', id: 5 }],
     ['/por-comprar', { name: 'toBuy' }],
+    ['/clientes', { name: 'customers' }],
+    ['/clientes/nuevo', { name: 'customer', id: null }],
+    ['/clientes/7', { name: 'customer', id: 7 }],
+    ['/proveedores', { name: 'suppliers' }],
+    ['/proveedores/nuevo', { name: 'supplier', id: null }],
+    ['/proveedores/3', { name: 'supplier', id: 3 }],
+    ['/usuarios', { name: 'users' }],
+    ['/usuarios/nuevo', { name: 'user', id: null }],
+    [
+      '/usuarios/0b9f6a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b',
+      { name: 'user', id: '0b9f6a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b' },
+    ],
   ])('opens %s', (path, route) => {
     expect(matchRoute(path)).toEqual(route)
   })
 
-  it.each(['/pedidos/abc', '/pedidos/1/x', '/otra', '/pedidos/-1'])(
+  it.each(['/pedidos/abc', '/pedidos/1/x', '/otra', '/pedidos/-1', '/usuarios/7'])(
     'sends %s to "not found"',
     (path) => {
       expect(matchRoute(path)).toEqual({ name: 'notFound' })

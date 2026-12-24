@@ -1,6 +1,8 @@
 /** Chooses the screen from the session and the address: loading, sign in, or the app. */
 import { useSession } from './auth/context'
 import { Screen } from './components/Screen'
+import { CustomerPage } from './pages/CustomerPage'
+import { CustomersPage } from './pages/CustomersPage'
 import { DeliveriesPage } from './pages/DeliveriesPage'
 import { DeliveryPage } from './pages/DeliveryPage'
 import { DispatchOrderPage } from './pages/DispatchOrderPage'
@@ -11,7 +13,11 @@ import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { ReadyOrdersPage } from './pages/ReadyOrdersPage'
 import { StockPage } from './pages/StockPage'
+import { SupplierPage } from './pages/SupplierPage'
+import { SuppliersPage } from './pages/SuppliersPage'
 import { ToBuyPage } from './pages/ToBuyPage'
+import { UserPage } from './pages/UserPage'
+import { UsersPage } from './pages/UsersPage'
 import { useRoute } from './router'
 
 export default function App() {
@@ -44,6 +50,18 @@ export default function App() {
       return <DeliveryPage key={route.id} id={route.id} />
     case 'toBuy':
       return <ToBuyPage />
+    case 'customers':
+      return <CustomersPage />
+    case 'customer':
+      return <CustomerPage key={route.id} id={route.id} />
+    case 'suppliers':
+      return <SuppliersPage />
+    case 'supplier':
+      return <SupplierPage key={route.id} id={route.id} />
+    case 'users':
+      return <UsersPage />
+    case 'user':
+      return <UserPage key={route.id} id={route.id} />
     case 'notFound':
       return (
         <Screen title="No encontrado" back="/">

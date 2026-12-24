@@ -42,7 +42,7 @@ services/core/
     ├── test_health_ready.py  pruebas de /health/ready contra un PostgreSQL real
     ├── conftest.py           fixtures compartidas: un PostgreSQL migrado para toda la sesión, cliente como core_app, tokens de prueba
     ├── test_logging.py       pruebas de los logs: JSON, request id y datos sensibles
-    ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (40: clientes, proveedores, importación y búsquedas)
+    ├── test_catalog.py       pruebas del catálogo contra PostgreSQL real (42: clientes, proveedores, importación y búsquedas)
     ├── test_stock.py         pruebas del stock (12), incluida la de concurrencia
     ├── test_initial_inventory.py  pruebas del inventario inicial (10) con la plantilla real
     ├── test_orders.py        pruebas de pedidos (27), incluidas la de concurrencia y la nota de venta
@@ -113,6 +113,7 @@ Primer módulo con lógica de negocio. Diseño completo (tablas, reglas, API y p
 | Tabla | `customers`: documento **opcional** (cliente genérico, confirmado el 25/11); tipo y número van juntos; DNI de 8 dígitos y RUC de 11; documento único | `suppliers`: RUC de 11 dígitos, único y **no se puede cambiar** después |
 | Validación amable | `@model_validator` en `CustomerCreate` y `CustomerUpdate`: revisa varios campos a la vez y da mensajes claros (*"A DNI has exactly 8 digits"*). En el update solo revisa el documento si se envió (`model_fields_set`) | El RUC se valida con un patrón; enviar `ruc` al editar da 422 |
 | Búsqueda | Nombre (contiene, **sin importar tildes**) o número de documento (exacto), paginada | Razón social (contiene, sin importar tildes) o RUC (exacto), paginada |
+| Abrir una ficha (23/12) | `GET /v1/customers/{id}`, aunque esté inactivo; 404 si no existe | `GET /v1/suppliers/{id}`, solo con `supplier.manage` |
 | Permisos | `customer.manage` (Dueño y Vendedor) | Crear y editar: `supplier.manage`. Listar: `supplier.manage` **o** `stock.receive` (para registrar un ingreso, docs/06 D2) |
 | Auditoría | Alta y cambios, con el antes y el después | Igual |
 
@@ -488,9 +489,9 @@ Docker Desktop debe estar abierto (*Engine running*); si no, `docker` responde `
 | `GET /health/ready` | `200 {"status": "ok"}` o `503 {"status": "unavailable"}` | Ninguno | Semana 2 |
 | `GET /v1/me` | `200 {"user_id", "name", "permissions"}` o `401` | Token válido (sin permiso específico) | Semana 3 |
 | Catálogo: `/v1/categories`, `/v1/brands`, `/v1/locations`, `/v1/products`, `/v1/presentations/{id}`, `.../price-tiers`, `.../minimum-stock/{location_id}` | Ver la tabla de API de docs/09 | `catalog.manage`, `price.edit`, `cost.view`, `location.manage`, `stock.read` o solo sesión | Semana 4 |
-| `GET`, `POST /v1/customers`, `PATCH /v1/customers/{id}` | Búsqueda paginada / cliente | `customer.manage` | Semana 4 |
+| `GET`, `POST /v1/customers`, `GET`, `PATCH /v1/customers/{id}` | Búsqueda paginada / cliente | `customer.manage` | Semana 4 |
 | `POST /v1/catalog/import?dry_run=true` (archivo `.xlsx`) | Informe: creados, actualizados y errores por hoja y fila (200 o 422) | `catalog.import` (y `cost.view` si el archivo trae costos) | Semana 4 |
-| `GET /v1/suppliers` · `POST`, `PATCH /v1/suppliers/{id}` | Búsqueda paginada / proveedor | Listar: `supplier.manage` o `stock.receive`; escribir: `supplier.manage` | Semana 4 |
+| `GET /v1/suppliers` · `POST`, `GET /{id}`, `PATCH /v1/suppliers/{id}` | Búsqueda paginada / proveedor | Listar: `supplier.manage` o `stock.receive`; abrir y escribir: `supplier.manage` | Semana 4 |
 | `GET /v1/stock?q=&location_id=` | Físico, reservado, disponible, mínimo y equivalencia por ubicación | `stock.read` | Semana 5 |
 | `GET /v1/kardex?product_id=&location_id=` | Movimientos, lo más nuevo primero | `kardex.read` | Semana 5 |
 | `GET`, `POST /v1/receipts` | Ingresos | `stock.receive` | Semana 5 |

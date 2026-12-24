@@ -18,6 +18,12 @@ export type Route =
   | { name: 'deliveries' }
   | { name: 'delivery'; id: number }
   | { name: 'toBuy' }
+  | { name: 'customers' }
+  | { name: 'customer'; id: number | null } // null = a new one
+  | { name: 'suppliers' }
+  | { name: 'supplier'; id: number | null }
+  | { name: 'users' }
+  | { name: 'user'; id: string | null }
   | { name: 'notFound' }
 
 /** Turn an address into a screen. */
@@ -30,10 +36,20 @@ export function matchRoute(path: string): Route {
   if (clean === '/despachos') return { name: 'ready' }
   if (clean === '/entregas') return { name: 'deliveries' }
   if (clean === '/por-comprar') return { name: 'toBuy' }
-  const withId = /^\/(pedidos|despachos|entregas)\/(\d+)$/.exec(clean)
+  if (clean === '/clientes') return { name: 'customers' }
+  if (clean === '/clientes/nuevo') return { name: 'customer', id: null }
+  if (clean === '/proveedores') return { name: 'suppliers' }
+  if (clean === '/proveedores/nuevo') return { name: 'supplier', id: null }
+  if (clean === '/usuarios') return { name: 'users' }
+  if (clean === '/usuarios/nuevo') return { name: 'user', id: null }
+  const user = /^\/usuarios\/([0-9a-f-]{36})$/.exec(clean) // users have a UUID, not a number
+  if (user) return { name: 'user', id: user[1] }
+  const withId = /^\/(pedidos|despachos|entregas|clientes|proveedores)\/(\d+)$/.exec(clean)
   if (withId) {
     const id = Number(withId[2])
     if (withId[1] === 'pedidos') return { name: 'order', id }
+    if (withId[1] === 'clientes') return { name: 'customer', id }
+    if (withId[1] === 'proveedores') return { name: 'supplier', id }
     // /despachos/12 is the ORDER 12, to dispatch it; /entregas/5 is the dispatch 5.
     if (withId[1] === 'despachos') return { name: 'dispatchOrder', id }
     return { name: 'delivery', id }

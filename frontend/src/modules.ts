@@ -41,6 +41,14 @@ export const MODULES: Module[] = [
       { label: 'Por comprar', path: '/por-comprar', permissions: ['report.view'] },
     ],
   },
+  {
+    name: 'Personas',
+    options: [
+      { label: 'Clientes', path: '/clientes', permissions: ['customer.manage'] },
+      { label: 'Proveedores', path: '/proveedores', permissions: ['supplier.manage'] },
+      { label: 'Usuarios', path: '/usuarios', permissions: ['user.manage'] },
+    ],
+  },
 ]
 
 /** The modules a user can open, without the options (or modules) they cannot. */
