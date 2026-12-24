@@ -91,6 +91,7 @@ Un permiso nuevo llega con **su propia migración**, nunca editando la primera (
 | `GET`, `POST /api/auth/v1/users` | Lista / usuario creado | `user.manage` |
 | `PATCH /api/auth/v1/users/{id}` `{email, name, active, profiles, permissions}` | Usuario cambiado | `user.manage` |
 | `PUT /api/auth/v1/users/{id}/password` · `POST .../unlock` | `204` | `user.manage` |
+| `GET /api/auth/v1/couriers` | Usuarios activos que pueden repartir: **solo id y nombre**, para elegir repartidor al despachar (23/12) | `dispatch.create` |
 | `GET /api/auth/v1/profiles` · `/permissions` | Lo que se puede asignar | `user.manage` |
 | `GET /api/auth/health`, `/health/ready` | Estado del servicio y de `auth_db` | Ninguno |
 | `GET /api/auth/docs` | Documentación interactiva | Ninguno |

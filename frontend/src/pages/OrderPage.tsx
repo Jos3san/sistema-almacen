@@ -2,10 +2,11 @@
  * One order: its lines (reserved and "to get"), totals, payments and actions
  * (UC-18 detail, UC-17 close shortages and cancel, UC-19 payments, HU-25 sale note).
  */
-import { type FormEvent, useState } from 'react'
+import { useState } from 'react'
 
 import { CoreError, type Schemas, unwrap } from '../api/coreClient'
 import { useCan, useCore } from '../api/useCore'
+import { PaymentForm } from '../components/PaymentForm'
 import {
   Card,
   ErrorMessage,
@@ -14,8 +15,10 @@ import {
   inputClass,
   secondaryButtonClass,
 } from '../components/Screen'
+import { showDay, todayInLima } from '../lib/delivery'
 import { DELIVERY_MODE, ORDER_STATUS, PAYMENT_METHOD, PAYMENT_STATUS, money } from '../lib/orders'
 import { useLoad } from '../lib/useLoad'
+import { navigate } from '../router'
 
 type Order = Schemas['OrderOut']
 type Payment = Schemas['PaymentOut']
@@ -35,16 +38,16 @@ export function OrderPage({ id }: { id: number }) {
   const [order, payments]: [Order | null, Payment[]] = loaded.data ?? [null, []]
   const error = actionError ?? loaded.error
 
-  /** Run an action, then show the order as core left it. True if it worked. */
-  async function act(action: () => Promise<unknown>): Promise<boolean> {
+  /** Run an action, then show the order as core left it. Returns the error, or null. */
+  async function act(action: () => Promise<unknown>): Promise<CoreError | null> {
     setBusy(true)
     setActionError(null)
     try {
       await action()
-      return true
+      return null
     } catch (caught) {
       setActionError((caught as CoreError).message)
-      return false
+      return caught as CoreError
     } finally {
       setBusy(false)
       loaded.reload()
@@ -71,7 +74,30 @@ export function OrderPage({ id }: { id: number }) {
               {order.seller_name}
             </p>
             {order.notes && <p className="text-sm text-slate-700">{order.notes}</p>}
+            <DeliveryDate
+              key={order.delivery_date ?? ''}
+              value={order.delivery_date}
+              editable={open && can('order.update')}
+              busy={busy}
+              onSave={(delivery_date) =>
+                void act(() =>
+                  unwrap(core.PATCH('/v1/orders/{order_id}', { ...path, body: { delivery_date } })),
+                )
+              }
+            />
           </Card>
+
+          {open &&
+            can('dispatch.create') &&
+            order.lines.some((line) => line.reserved_quantity > 0) && (
+              <button
+                type="button"
+                onClick={() => navigate(`/despachos/${id}`)}
+                className={`${buttonClass} w-full`}
+              >
+                Despachar
+              </button>
+            )}
 
           <Card>
             <h2 className="text-sm font-semibold text-slate-600">Productos</h2>
@@ -126,8 +152,15 @@ export function OrderPage({ id }: { id: number }) {
               <PaymentForm
                 canCorrect={can('payment.correct')}
                 busy={busy}
-                onSubmit={(body) =>
-                  act(() => unwrap(core.POST('/v1/orders/{order_id}/payments', { ...path, body })))
+                onSubmit={(body, key) =>
+                  act(() =>
+                    unwrap(
+                      core.POST('/v1/orders/{order_id}/payments', {
+                        params: { ...path.params, header: { 'Idempotency-Key': key } },
+                        body,
+                      }),
+                    ),
+                  )
                 }
               />
             )}
@@ -165,6 +198,55 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   )
 }
 
+/** The day the customer expects the order, with a field to change it (RF-44). */
+function DeliveryDate({
+  value,
+  editable,
+  busy,
+  onSave,
+}: {
+  value: string | null
+  editable: boolean
+  busy: boolean
+  onSave: (date: string | null) => void
+}) {
+  const [date, setDate] = useState(value ?? '')
+  const today = todayInLima()
+  if (!editable) {
+    return value ? <p className="text-sm text-slate-700">Entregar el {showDay(value)}</p> : null
+  }
+  const changed = date !== (value ?? '')
+  return (
+    <div className="flex items-end gap-2">
+      <label className="min-w-0 flex-1 space-y-1">
+        <span className="text-sm text-slate-600">
+          Fecha de entrega
+          {value !== null && value < today && (
+            <span className="ml-1 rounded bg-amber-100 px-1 text-amber-800">atrasado</span>
+          )}
+        </span>
+        <input
+          type="date"
+          min={today}
+          value={date}
+          onChange={(event) => setDate(event.target.value)}
+          className={inputClass}
+        />
+      </label>
+      {changed && (
+        <button
+          type="button"
+          disabled={busy || (date !== '' && date < today)}
+          onClick={() => onSave(date || null)}
+          className={buttonClass}
+        >
+          Guardar
+        </button>
+      )}
+    </div>
+  )
+}
+
 function OrderLine({ line }: { line: Schemas['OrderLineOut'] }) {
   return (
     <li className="space-y-1 py-2">
@@ -177,7 +259,9 @@ function OrderLine({ line }: { line: Schemas['OrderLineOut'] }) {
       <p className="text-xs text-slate-600">
         {money(line.unit_price)} c/u · reservado {line.reserved_quantity}
         {line.dispatched_quantity > 0 && ` · despachado ${line.dispatched_quantity}`}
-        {line.cancelled_quantity > 0 && ` · cerrado ${line.cancelled_quantity}`}
+        {line.cancelled_quantity > line.rejected_quantity &&
+          ` · cerrado ${line.cancelled_quantity - line.rejected_quantity}`}
+        {line.rejected_quantity > 0 && ` · rechazado ${line.rejected_quantity}`}
         {line.shortage > 0 && (
           <span className="ml-1 rounded bg-amber-100 px-1 text-amber-800">
             por conseguir {line.shortage}
@@ -185,83 +269,6 @@ function OrderLine({ line }: { line: Schemas['OrderLineOut'] }) {
         )}
       </p>
     </li>
-  )
-}
-
-function PaymentForm({
-  canCorrect,
-  busy,
-  onSubmit,
-}: {
-  canCorrect: boolean
-  busy: boolean
-  /** Resolves true when the payment was saved. */
-  onSubmit: (body: Schemas['PaymentIn']) => Promise<boolean>
-}) {
-  const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState<Schemas['PaymentIn']['method']>('CASH')
-  const [notes, setNotes] = useState('')
-  const value = Number(amount)
-  const negative = value < 0
-  // A negative payment corrects a mistake: only the owner, and always with a note (docs/09).
-  const valid =
-    /^-?\d+(\.\d{1,2})?$/.test(amount) &&
-    value !== 0 &&
-    (!negative || (canCorrect && notes.trim() !== ''))
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!valid) return
-    // Clear only when it was saved: after an error the person fixes it or retries.
-    if (await onSubmit({ amount, method, notes: notes.trim() || null })) {
-      setAmount('')
-      setNotes('')
-    }
-  }
-
-  return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      className="space-y-2 border-t border-slate-100 pt-2"
-    >
-      <h3 className="text-sm font-semibold text-slate-600">Registrar pago</h3>
-      <div className="flex gap-2">
-        <input
-          value={amount}
-          onChange={(event) => setAmount(event.target.value.replace(',', '.'))}
-          inputMode="decimal"
-          placeholder="Monto S/"
-          aria-label="Monto"
-          className={inputClass}
-        />
-        <select
-          value={method}
-          onChange={(event) => setMethod(event.target.value as Schemas['PaymentIn']['method'])}
-          aria-label="Medio de pago"
-          className={inputClass}
-        >
-          {Object.entries(PAYMENT_METHOD).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <input
-        value={notes}
-        onChange={(event) => setNotes(event.target.value)}
-        placeholder={negative ? 'Motivo de la corrección (obligatorio)' : 'Nota (opcional)'}
-        aria-label="Nota del pago"
-        maxLength={200}
-        className={inputClass}
-      />
-      {negative && !canCorrect && (
-        <p className="text-xs text-red-700">Solo el dueño puede registrar un monto negativo.</p>
-      )}
-      <button type="submit" disabled={!valid || busy} className={`${buttonClass} w-full`}>
-        Registrar pago
-      </button>
-    </form>
   )
 }
 

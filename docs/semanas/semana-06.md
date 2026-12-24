@@ -54,9 +54,9 @@ Si no alcanza, se recorta en el orden de docs/04 (transferencias, luego pagos de
   - [x] "Solo mis pedidos" se recuerda por celular; lista paginada; aviso antes de perder un borrador
 - [x] Tests: 105 en core (5 nuevos) y 52 en el frontend (44 nuevos), todos en verde (08/12)
 - [x] Segunda verificación (08/12): el pago bloquea solo la fila del pedido (regla 11), la búsqueda trata `%`, `_` y `\` como texto, un rechazo (4xx) desbloquea el pedido sin respuesta, y "Descargar" crea el enlace del PDF solo al tocarlo
-- [ ] PR fusionado
+- [x] PR fusionado (#58)
 - [ ] Pregunta al dueño (junto con H-9): al pasar a una presentación más chica que no estaba en el pedido, ¿precio del día o del pedido?
-- [ ] DT-9: `Idempotency-Key` en los pagos, antes de producción
+- [x] DT-9: `Idempotency-Key` en los pagos, antes de producción (23/12, con los despachos)
 
 ## Pendientes que vienen de la semana 5
 - [ ] Staging (T-14): bloqueado por N-03

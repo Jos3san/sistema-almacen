@@ -1702,6 +1702,43 @@
         }
       }
     },
+    "/v1/low-stock": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Get Low Stock",
+        "description": "Products below their minimum in a location, the most urgent first (RF-24).",
+        "operationId": "get_low_stock_v1_low_stock_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LowStockOut"
+                  },
+                  "type": "array",
+                  "title": "Response Get Low Stock V1 Low Stock Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/kardex": {
       "get": {
         "tags": [
@@ -2521,6 +2558,18 @@
             }
           },
           {
+            "name": "late",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only open ones, due before today",
+              "default": false,
+              "title": "Late"
+            },
+            "description": "Only open ones, due before today"
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -2551,6 +2600,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_OrderSummaryOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orders-summary": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Get Orders Summary",
+        "description": "Orders of today, open and late, for the home screen (RF-47).\n\nmine counts only the orders of whoever asks. Money comes only with report.view.",
+        "operationId": "get_orders_summary_v1_orders_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Mine"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrdersSummaryOut"
                 }
               }
             }
@@ -2627,6 +2731,67 @@
                 }
               }
             }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Reschedule Order",
+        "description": "Change or remove the delivery date of an open order (RF-44).",
+        "operationId": "reschedule_order_v1_orders__order_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "The order or line does not exist"
+          },
+          "409": {
+            "description": "The order is closed, or changed meanwhile (retry)"
+          },
+          "422": {
+            "description": "The change breaks a business rule"
           }
         }
       }
@@ -2941,7 +3106,7 @@
           "orders"
         ],
         "summary": "Add Payment",
-        "description": "Register money received (UC-20). A negative amount returns money: owner only.",
+        "description": "Register money received (UC-20). A negative amount returns money: owner only.\n\nA courier only reaches the orders they deliver. Retrying with the same\nIdempotency-Key returns the same payment (200), never a second one.",
         "operationId": "add_payment_v1_orders__order_id__payments_post",
         "security": [
           {
@@ -2957,6 +3122,18 @@
               "type": "integer",
               "title": "Order Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "A new UUID per payment, created by the app; repeat it on retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "A new UUID per payment, created by the app; repeat it on retries"
           }
         ],
         "requestBody": {
@@ -2989,8 +3166,18 @@
           "404": {
             "description": "The order does not exist"
           },
+          "200": {
+            "description": "Already saved with this Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "The order is cancelled"
+            "description": "The order is cancelled, or the key belongs to another payment"
           },
           "422": {
             "description": "Validation Error",
@@ -3009,7 +3196,7 @@
           "orders"
         ],
         "summary": "List Payments",
-        "description": "Payments of an order, oldest first.",
+        "description": "Payments of an order, oldest first. A courier: only of the orders they deliver.",
         "operationId": "list_payments_v1_orders__order_id__payments_get",
         "security": [
           {
@@ -3047,6 +3234,9 @@
           },
           "403": {
             "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
           },
           "422": {
             "description": "Validation Error",
@@ -3122,6 +3312,644 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/ready-orders": {
+      "get": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "List Ready Orders",
+        "description": "The warehouse's tray: orders with something reserved, most urgent first (UC-21).",
+        "operationId": "list_ready_orders_v1_ready_orders_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Location Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ReadyOrderOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ready-orders/{order_id}": {
+      "get": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Get Ready Order",
+        "description": "One order as the tray shows it: what can leave now and what is still to get.",
+        "operationId": "get_ready_order_v1_ready_orders__order_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyOrderOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orders/{order_id}/prepare": {
+      "post": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Prepare Order",
+        "description": "Mark an order as being prepared (UC-21).",
+        "operationId": "prepare_order_v1_orders__order_id__prepare_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyOrderOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "It does not exist, or it is assigned to another courier"
+          },
+          "409": {
+            "description": "Its status does not allow it, or it changed meanwhile"
+          },
+          "422": {
+            "description": "The change breaks a business rule"
+          }
+        }
+      }
+    },
+    "/v1/orders/{order_id}/dispatches": {
+      "post": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Create Dispatch",
+        "description": "Send all or part of what is reserved; the stock goes down now (UC-22).\n\nclose_rest also needs order.close_shortage (H-10).",
+        "operationId": "create_dispatch_v1_orders__order_id__dispatches_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "A new UUID per dispatch, created by the app; repeat it on retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "A new UUID per dispatch, created by the app; repeat it on retries"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "It does not exist, or it is assigned to another courier"
+          },
+          "409": {
+            "description": "Its status does not allow it, or it changed meanwhile"
+          },
+          "422": {
+            "description": "The change breaks a business rule"
+          },
+          "200": {
+            "description": "Already created with this Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dispatches": {
+      "get": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "List Dispatches",
+        "description": "Dispatches, newest first. A courier gets only the ones assigned to them.\n\npending: only the ones not delivered yet, oldest first. mine: only the ones that\nwhoever asks has to deliver, also for who can see them all.",
+        "operationId": "list_dispatches_v1_dispatches_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "DISPATCHED",
+                    "ON_THE_WAY",
+                    "DELIVERED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "pending",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Pending"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Mine"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DispatchOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dispatches/{dispatch_id}": {
+      "get": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Get Dispatch",
+        "description": "One dispatch, with the customer's data and what is left to collect.",
+        "operationId": "get_dispatch_v1_dispatches__dispatch_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dispatch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Dispatch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Update Dispatch",
+        "description": "Complete the boleta or factura, or change the courier before leaving.",
+        "operationId": "update_dispatch_v1_dispatches__dispatch_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dispatch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Dispatch Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "It does not exist, or it is assigned to another courier"
+          },
+          "409": {
+            "description": "Its status does not allow it, or it changed meanwhile"
+          },
+          "422": {
+            "description": "The change breaks a business rule"
+          }
+        }
+      }
+    },
+    "/v1/dispatches/{dispatch_id}/on-the-way": {
+      "post": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Mark On The Way",
+        "description": "The courier left with the goods (UC-24).",
+        "operationId": "mark_on_the_way_v1_dispatches__dispatch_id__on_the_way_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dispatch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Dispatch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "It does not exist, or it is assigned to another courier"
+          },
+          "409": {
+            "description": "Its status does not allow it, or it changed meanwhile"
+          },
+          "422": {
+            "description": "The change breaks a business rule"
+          }
+        }
+      }
+    },
+    "/v1/dispatches/{dispatch_id}/deliver": {
+      "post": {
+        "tags": [
+          "dispatch"
+        ],
+        "summary": "Deliver",
+        "description": "The customer received it; what they rejected goes back to the stock (UC-25).",
+        "operationId": "deliver_v1_dispatches__dispatch_id__deliver_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dispatch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Dispatch Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "It does not exist, or it is assigned to another courier"
+          },
+          "409": {
+            "description": "Its status does not allow it, or it changed meanwhile"
+          },
+          "422": {
+            "description": "The change breaks a business rule"
           }
         }
       }
@@ -3427,6 +4255,30 @@
         "title": "CloseShortagesIn",
         "description": "Close what is still to get: of one line, or of every line when line_id is empty."
       },
+      "CourierIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CourierIn",
+        "description": "Who delivers: id and name chosen from auth's list of couriers (docs/06 D1.3)."
+      },
       "CustomerCreate": {
         "properties": {
           "document_type": {
@@ -3673,6 +4525,376 @@
         "type": "object",
         "title": "CustomerUpdate",
         "description": "Change a customer. To change the document, send both fields."
+      },
+      "DeliveryIn": {
+        "properties": {
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedIn"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Rejected"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DeliveryIn",
+        "description": "The delivery: by default the customer accepts everything (UC-25)."
+      },
+      "DispatchCreate": {
+        "properties": {
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DispatchLineIn"
+                },
+                "type": "array",
+                "maxItems": 200,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          },
+          "close_rest": {
+            "type": "boolean",
+            "title": "Close Rest",
+            "description": "The customer does not wait: close what is still to get and send the rest",
+            "default": false
+          },
+          "courier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CourierIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required unless the customer picks the order up"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DispatchCreate",
+        "description": "What leaves. Without lines: everything reserved, in whole presentations."
+      },
+      "DispatchLineIn": {
+        "properties": {
+          "order_line_id": {
+            "type": "integer",
+            "title": "Order Line Id"
+          },
+          "quantity": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Quantity"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "order_line_id",
+          "quantity"
+        ],
+        "title": "DispatchLineIn",
+        "description": "How many whole presentations of an order line leave now."
+      },
+      "DispatchLineOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "order_line_id": {
+            "type": "integer",
+            "title": "Order Line Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "presentation_name": {
+            "type": "string",
+            "title": "Presentation Name"
+          },
+          "factor": {
+            "type": "integer",
+            "title": "Factor"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity",
+            "description": "Units sent, in the base unit"
+          },
+          "rejected_quantity": {
+            "type": "integer",
+            "title": "Rejected Quantity",
+            "description": "Units sent back, in the base unit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "order_line_id",
+          "sku",
+          "product_name",
+          "presentation_name",
+          "factor",
+          "quantity",
+          "rejected_quantity"
+        ],
+        "title": "DispatchLineOut",
+        "description": "What was sent of a product, without prices."
+      },
+      "DispatchOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "order_id": {
+            "type": "integer",
+            "title": "Order Id"
+          },
+          "order_number": {
+            "type": "integer",
+            "title": "Order Number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DISPATCHED",
+              "ON_THE_WAY",
+              "DELIVERED"
+            ],
+            "title": "Status"
+          },
+          "delivery_mode": {
+            "type": "string",
+            "title": "Delivery Mode"
+          },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          },
+          "location_id": {
+            "type": "integer",
+            "title": "Location Id"
+          },
+          "customer_name": {
+            "type": "string",
+            "title": "Customer Name"
+          },
+          "customer_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Address"
+          },
+          "customer_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Phone"
+          },
+          "order_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Notes"
+          },
+          "balance_due": {
+            "type": "string",
+            "title": "Balance Due",
+            "description": "What the customer still owes of the whole order"
+          },
+          "prepared_by_name": {
+            "type": "string",
+            "title": "Prepared By Name"
+          },
+          "courier_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courier Id"
+          },
+          "courier_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courier Name"
+          },
+          "receipt_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Type"
+          },
+          "receipt_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Number"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "on_the_way_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On The Way At"
+          },
+          "delivered_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered At"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DispatchLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "order_id",
+          "order_number",
+          "status",
+          "delivery_mode",
+          "delivery_date",
+          "location_id",
+          "customer_name",
+          "customer_address",
+          "customer_phone",
+          "order_notes",
+          "balance_due",
+          "prepared_by_name",
+          "courier_id",
+          "courier_name",
+          "receipt_type",
+          "receipt_number",
+          "created_at",
+          "on_the_way_at",
+          "delivered_at",
+          "lines"
+        ],
+        "title": "DispatchOut",
+        "description": "A dispatch with what is needed to deliver it and collect the money."
+      },
+      "DispatchUpdate": {
+        "properties": {
+          "courier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CourierIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DispatchUpdate",
+        "description": "Complete the receipt, or change the courier before it leaves."
       },
       "HTTPValidationError": {
         "properties": {
@@ -3992,6 +5214,50 @@
         "title": "LocationUpdate",
         "description": "Change a location; its type does not change."
       },
+      "LowStockOut": {
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "location_id": {
+            "type": "integer",
+            "title": "Location Id"
+          },
+          "location_name": {
+            "type": "string",
+            "title": "Location Name"
+          },
+          "available": {
+            "type": "integer",
+            "title": "Available"
+          },
+          "minimum": {
+            "type": "integer",
+            "title": "Minimum"
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_id",
+          "sku",
+          "product_name",
+          "location_id",
+          "location_name",
+          "available",
+          "minimum"
+        ],
+        "title": "LowStockOut",
+        "description": "A product below its minimum in one location (RF-24), in base units."
+      },
       "MinimumStockIn": {
         "properties": {
           "quantity": {
@@ -4157,6 +5423,19 @@
             ],
             "title": "Delivery Mode"
           },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date",
+            "description": "Day the customer expects it; empty: as soon as possible"
+          },
           "notes": {
             "anyOf": [
               {
@@ -4266,6 +5545,11 @@
             "type": "integer",
             "title": "Cancelled Quantity"
           },
+          "rejected_quantity": {
+            "type": "integer",
+            "title": "Rejected Quantity",
+            "description": "Part of cancelled: sent back at the delivery"
+          },
           "shortage": {
             "type": "integer",
             "title": "Shortage",
@@ -4292,6 +5576,7 @@
           "reserved_quantity",
           "dispatched_quantity",
           "cancelled_quantity",
+          "rejected_quantity",
           "shortage",
           "amount"
         ],
@@ -4352,6 +5637,18 @@
             "type": "string",
             "title": "Delivery Mode"
           },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -4410,6 +5707,7 @@
           "customer_name",
           "location_id",
           "delivery_mode",
+          "delivery_date",
           "status",
           "seller_name",
           "created_at",
@@ -4476,6 +5774,18 @@
             "type": "string",
             "title": "Delivery Mode"
           },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -4507,6 +5817,7 @@
           "customer_name",
           "location_id",
           "delivery_mode",
+          "delivery_date",
           "status",
           "seller_name",
           "created_at",
@@ -4514,6 +5825,82 @@
         ],
         "title": "OrderSummaryOut",
         "description": "An order in a list."
+      },
+      "OrderUpdate": {
+        "properties": {
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "delivery_date"
+        ],
+        "title": "OrderUpdate",
+        "description": "Reschedule an order. null removes the date: as soon as possible."
+      },
+      "OrdersSummaryOut": {
+        "properties": {
+          "orders_today": {
+            "type": "integer",
+            "title": "Orders Today",
+            "description": "Created today, without the cancelled ones"
+          },
+          "open_orders": {
+            "type": "integer",
+            "title": "Open Orders",
+            "description": "Neither delivered nor cancelled"
+          },
+          "late_orders": {
+            "type": "integer",
+            "title": "Late Orders",
+            "description": "Open, with a delivery date before today"
+          },
+          "collected_today": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected Today",
+            "description": "Needs report.view; null without it"
+          },
+          "balance_due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Due",
+            "description": "What customers owe in total. Needs report.view; null without it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "orders_today",
+          "open_orders",
+          "late_orders",
+          "collected_today",
+          "balance_due"
+        ],
+        "title": "OrdersSummaryOut",
+        "description": "The figures of the home screen (RF-47). Money only for who sees reports."
       },
       "Page_AdjustmentOut_": {
         "properties": {
@@ -4535,6 +5922,27 @@
           "total"
         ],
         "title": "Page[AdjustmentOut]"
+      },
+      "Page_DispatchOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DispatchOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "Page[DispatchOut]"
       },
       "Page_MovementOut_": {
         "properties": {
@@ -4598,6 +6006,27 @@
           "total"
         ],
         "title": "Page[ProductStockOut]"
+      },
+      "Page_ReadyOrderOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReadyOrderOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "Page[ReadyOrderOut]"
       },
       "Page_ReceiptOut_": {
         "properties": {
@@ -5248,6 +6677,135 @@
         "title": "ProductUpdate",
         "description": "Change a product. SKU and base unit do not change: they identify it and its stock."
       },
+      "ReadyLineOut": {
+        "properties": {
+          "order_line_id": {
+            "type": "integer",
+            "title": "Order Line Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "presentation_name": {
+            "type": "string",
+            "title": "Presentation Name"
+          },
+          "factor": {
+            "type": "integer",
+            "title": "Factor"
+          },
+          "reserved": {
+            "type": "integer",
+            "title": "Reserved",
+            "description": "Units reserved, in the base unit"
+          },
+          "shortage": {
+            "type": "integer",
+            "title": "Shortage",
+            "description": "Units still to get, in the base unit"
+          },
+          "ready": {
+            "type": "integer",
+            "title": "Ready",
+            "description": "Whole presentations that can leave now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_line_id",
+          "sku",
+          "product_name",
+          "presentation_name",
+          "factor",
+          "reserved",
+          "shortage",
+          "ready"
+        ],
+        "title": "ReadyLineOut",
+        "description": "An order line in the tray."
+      },
+      "ReadyOrderOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "delivery_mode": {
+            "type": "string",
+            "title": "Delivery Mode"
+          },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          },
+          "location_id": {
+            "type": "integer",
+            "title": "Location Id"
+          },
+          "customer_name": {
+            "type": "string",
+            "title": "Customer Name"
+          },
+          "seller_name": {
+            "type": "string",
+            "title": "Seller Name"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReadyLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "delivery_mode",
+          "delivery_date",
+          "location_id",
+          "customer_name",
+          "seller_name",
+          "notes",
+          "lines"
+        ],
+        "title": "ReadyOrderOut",
+        "description": "An order in the tray of the warehouse. No prices."
+      },
       "ReceiptCreate": {
         "properties": {
           "location_id": {
@@ -5296,6 +6854,32 @@
         ],
         "title": "ReceiptCreate",
         "description": "Goods received from a supplier, with the invoice or delivery note number."
+      },
+      "ReceiptIn": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "BOLETA",
+              "FACTURA"
+            ],
+            "title": "Type"
+          },
+          "number": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "number"
+        ],
+        "title": "ReceiptIn",
+        "description": "The boleta or factura issued in the other system."
       },
       "ReceiptLineIn": {
         "properties": {
@@ -5412,6 +6996,27 @@
         ],
         "title": "ReceiptOut",
         "description": "A registered receipt."
+      },
+      "RejectedIn": {
+        "properties": {
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id"
+          },
+          "units": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Units"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "line_id",
+          "units"
+        ],
+        "title": "RejectedIn",
+        "description": "Units (base unit) of a dispatch line that the customer did not accept."
       },
       "RowError": {
         "properties": {

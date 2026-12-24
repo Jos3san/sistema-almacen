@@ -67,6 +67,13 @@ class UserOut(BaseModel):
     permissions: list[str] = Field(description="Extra permissions, on top of the profiles")
 
 
+class CourierOut(BaseModel):
+    """Someone who can deliver: only what is needed to choose them."""
+
+    id: uuid.UUID
+    name: str
+
+
 class PermissionOut(BaseModel):
     """A permission that can be given to a user."""
 

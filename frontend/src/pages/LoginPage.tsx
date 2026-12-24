@@ -2,6 +2,7 @@
 import { type FormEvent, useState } from 'react'
 
 import { useSession } from '../auth/context'
+import { Logo } from '../components/Logo'
 
 export function LoginPage({ notice }: { notice?: string }) {
   const { signIn } = useSession()
@@ -24,11 +25,12 @@ export function LoginPage({ notice }: { notice?: string }) {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-slate-100 px-4">
+    <main className="flex min-h-dvh items-center justify-center bg-brand px-4">
       <form
         onSubmit={submit}
-        className="w-full max-w-sm space-y-5 rounded-xl bg-white p-6 shadow-sm"
+        className="w-full max-w-sm space-y-5 rounded-xl border-t-8 border-accent bg-white p-6 shadow-sm"
       >
+        <Logo className="mx-auto h-28" />
         <h1 className="text-2xl font-semibold text-slate-900">Iniciar sesión</h1>
 
         <label className="block space-y-1">
@@ -76,7 +78,7 @@ export function LoginPage({ notice }: { notice?: string }) {
         <button
           type="submit"
           disabled={sending}
-          className="w-full rounded-lg bg-slate-900 py-3 text-base font-medium text-white disabled:opacity-60"
+          className="w-full rounded-lg bg-brand py-3 text-base font-medium text-white disabled:opacity-60"
         >
           {sending ? 'Entrando…' : 'Entrar'}
         </button>

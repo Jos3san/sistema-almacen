@@ -53,6 +53,9 @@ Actualizados con la entrevista del 27/10/2026. Prioridad: **MVP** (diciembre 202
 | RF-39 | Registro posterior de pedidos y despachos hechos en papel durante una caída, marcados como registrados tarde con su fecha real. | MVP |
 | RF-41 | Lista de productos por conseguir (faltantes de pedidos) por ubicación, para decidir compras. | MVP |
 | RF-42 | Al entrar stock, reservar automáticamente para los faltantes del pedido más antiguo al más nuevo. | MVP |
+| RF-44 | Fecha de entrega opcional en el pedido; despachos ordenados por atrasados, hoy, mañana y próximos (23/12). | MVP |
+| RF-45 | Abrir la dirección del cliente en Google Maps desde el despacho (23/12). | MVP |
+| RF-46 | Vista semanal de repartos por día y repartidor (propuesto 23/12). | Luego |
 | RF-19 | Nota de despacho en PDF separada. | Luego |
 
 ### Usuarios y seguridad
@@ -68,7 +71,9 @@ Actualizados con la entrevista del 27/10/2026. Prioridad: **MVP** (diciembre 202
 | RF-25 | Pedidos por estado. | MVP |
 | RF-26 | Histórico de ventas por día y producto, calculado con lo entregado (no con lo pedido). | MVP |
 | RF-28 | Exportar a Excel y PDF. | MVP |
-| RF-27 | Más vendidos, estimado de faltantes, sugerencia de compra. | Luego |
+| RF-47 | Inicio con resumen según los permisos de cada usuario (23/12). | MVP |
+| RF-48 | Dashboard del dueño: ventas, cobros, por cobrar, stock bajo y más vendidos (23/12). | Con los reportes |
+| RF-27 | Más vendidos, estimado de faltantes, sugerencia de compra (pedido de Jossan, 23/12). | Con los reportes |
 | RF-40 | Stock valorizado y ventas por vendedor. | Luego |
 
 ## No funcionales

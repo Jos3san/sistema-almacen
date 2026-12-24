@@ -1,0 +1,52 @@
+/**
+ * The modules of the app, like an ERP: each user sees only what their permissions open.
+ * This is comfort, not security: the API checks the permission on every call.
+ */
+
+export interface Option {
+  label: string
+  path: string
+  /** Any of these permissions opens it. */
+  permissions: string[]
+}
+
+export interface Module {
+  name: string
+  options: Option[]
+}
+
+export const MODULES: Module[] = [
+  {
+    name: 'Pedidos',
+    options: [
+      { label: 'Nuevo pedido', path: '/pedidos/nuevo', permissions: ['order.create'] },
+      { label: 'Lista de pedidos', path: '/pedidos', permissions: ['order.read'] },
+    ],
+  },
+  {
+    name: 'Despachos',
+    options: [
+      { label: 'Por despachar', path: '/despachos', permissions: ['dispatch.prepare'] },
+      {
+        label: 'Entregas',
+        path: '/entregas',
+        permissions: ['dispatch.deliver', 'dispatch.prepare'],
+      },
+    ],
+  },
+  {
+    name: 'Almacén',
+    options: [
+      { label: 'Consultar stock', path: '/stock', permissions: ['stock.read'] },
+      { label: 'Por comprar', path: '/por-comprar', permissions: ['report.view'] },
+    ],
+  },
+]
+
+/** The modules a user can open, without the options (or modules) they cannot. */
+export function visibleModules(can: (permission: string) => boolean): Module[] {
+  return MODULES.map((module) => ({
+    ...module,
+    options: module.options.filter((option) => option.permissions.some(can)),
+  })).filter((module) => module.options.length > 0)
+}

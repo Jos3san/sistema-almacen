@@ -11,6 +11,11 @@ describe('matchRoute', () => {
     ['/pedidos', { name: 'orders' }],
     ['/pedidos/nuevo', { name: 'newOrder' }],
     ['/pedidos/42', { name: 'order', id: 42 }],
+    ['/despachos', { name: 'ready' }],
+    ['/despachos/42', { name: 'dispatchOrder', id: 42 }],
+    ['/entregas', { name: 'deliveries' }],
+    ['/entregas/5', { name: 'delivery', id: 5 }],
+    ['/por-comprar', { name: 'toBuy' }],
   ])('opens %s', (path, route) => {
     expect(matchRoute(path)).toEqual(route)
   })

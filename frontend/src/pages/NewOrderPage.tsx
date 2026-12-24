@@ -16,6 +16,7 @@ import {
   inputClass,
   secondaryButtonClass,
 } from '../components/Screen'
+import { todayInLima } from '../lib/delivery'
 import { blockEnterSubmit } from '../lib/forms'
 import {
   DELIVERY_MODE,
@@ -47,6 +48,7 @@ export function NewOrderPage() {
   const [customer, setCustomer] = useState<Schemas['CustomerOut'] | null>(null)
   const [locationId, setLocationId] = useState<number | null>(null)
   const [mode, setMode] = useState<DeliveryMode>('PICKUP')
+  const [deliveryDate, setDeliveryDate] = useState('')
   const [lines, setLines] = useState<Line[]>([])
   const [notes, setNotes] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -111,6 +113,7 @@ export function NewOrderPage() {
     chosenLocation !== null &&
     lines.length > 0 &&
     new Set(presentationIds).size === presentationIds.length &&
+    (deliveryDate === '' || deliveryDate >= todayInLima()) &&
     lines.every((line) => Number.isInteger(line.quantity) && line.quantity >= 1)
 
   async function submit(event: FormEvent) {
@@ -126,6 +129,7 @@ export function NewOrderPage() {
             customer_id: customer.id,
             location_id: chosenLocation,
             delivery_mode: mode,
+            delivery_date: deliveryDate || null,
             notes: notes.trim() || null,
             lines: lines.map((line) => ({
               presentation_id: line.presentationId,
@@ -182,7 +186,7 @@ export function NewOrderPage() {
                     onClick={() => setMode(value)}
                     className={`rounded-lg border px-2 py-2 text-sm ${
                       mode === value
-                        ? 'border-slate-900 bg-slate-900 text-white'
+                        ? 'border-brand bg-brand text-white'
                         : 'border-slate-300 bg-white text-slate-800'
                     }`}
                   >
@@ -191,6 +195,18 @@ export function NewOrderPage() {
                 ))}
               </div>
             </fieldset>
+            <label className="block space-y-1">
+              <span className="text-sm font-semibold text-slate-600">
+                Fecha de entrega (opcional)
+              </span>
+              <input
+                type="date"
+                min={todayInLima()}
+                value={deliveryDate}
+                onChange={(event) => setDeliveryDate(event.target.value)}
+                className={inputClass}
+              />
+            </label>
           </Card>
 
           <Card>

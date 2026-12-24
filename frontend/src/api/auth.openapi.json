@@ -178,6 +178,43 @@
         ]
       }
     },
+    "/v1/couriers": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "List Couriers",
+        "description": "Active users who can deliver, to choose one when dispatching (docs/06 D1.3).\n\nOnly id and name: whoever dispatches does not need their email or permissions.",
+        "operationId": "list_couriers_v1_couriers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CourierOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Couriers V1 Couriers Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/users/{user_id}": {
       "patch": {
         "tags": [
@@ -475,6 +512,26 @@
   },
   "components": {
     "schemas": {
+      "CourierOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CourierOut",
+        "description": "Someone who can deliver: only what is needed to choose them."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {

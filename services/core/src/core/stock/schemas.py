@@ -205,6 +205,18 @@ class ProductStockOut(BaseModel):
     locations: list[LocationStockOut]
 
 
+class LowStockOut(BaseModel):
+    """A product below its minimum in one location (RF-24), in base units."""
+
+    product_id: int
+    sku: str
+    product_name: str
+    location_id: int
+    location_name: str
+    available: int
+    minimum: int
+
+
 class MovementOut(_Out):
     """One line of the kardex."""
 

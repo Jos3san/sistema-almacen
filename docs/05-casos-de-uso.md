@@ -131,7 +131,7 @@ Formato: **Actor · Precondición · Flujo principal · Alternos y errores · Re
 - **Actor:** Almacén. **Precondición:** pedido PENDIENTE, EN_PREPARACION o DESPACHADO_PARCIAL con cantidad reservada > 0.
 - **Flujo principal**
   1. Desde la bandeja (UC-21) abre el pedido; ve por línea lo reservado y lo por conseguir.
-  2. Indica las cantidades a despachar (por defecto, todo lo reservado), el repartidor si es reparto, y el tipo y nº de boleta/factura emitido en el sistema externo.
+  2. Indica las cantidades a despachar (por defecto, todo lo reservado), el repartidor si es reparto o agencia (alguien lleva el pedido a la agencia, 23/12), y el tipo y nº de boleta/factura emitido en el sistema externo.
   3. Confirma. En una transacción: crea el despacho con número correlativo, registra SALIDA por línea, baja físico y reservado, y suma a `cantidad_despachada`.
   4. El despacho queda DESPACHADO; el pedido recalcula su estado.
 - **Alternos y errores**

@@ -6,7 +6,7 @@ lines of a product in a location holds that product's balance first, so two
 operations never wait for each other in a circle.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from almacen_security import TokenClaims
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core import clock
 from core.audit import service as audit
 from core.catalog import public as catalog
 from core.config import BusinessSettings
@@ -22,6 +23,7 @@ from core.errors import BusinessRuleError, ConflictError, NotFoundError
 from core.numbering import next_number
 from core.orders import repository as repo
 from core.orders import sale_note as sale_note_pdf
+from core.orders.hooks import dispatch_reader
 from core.orders.models import Order, OrderLine, Payment
 from core.orders.reservations import fill_shortages
 from core.orders.schemas import (
@@ -31,7 +33,9 @@ from core.orders.schemas import (
     OrderLineIn,
     OrderLineOut,
     OrderOut,
+    OrdersSummaryOut,
     OrderSummaryOut,
+    OrderUpdate,
     PaymentIn,
     PaymentSummary,
     ShortageOut,
@@ -85,7 +89,7 @@ def _reserve_what_is_available(session: Session, line: OrderLine) -> None:
         line.reserved_quantity += units
 
 
-def _lock_for_change(
+def lock_for_change(
     session: Session, order_id: int, extra_products: set[int] | None = None
 ) -> Order:
     """Lock what a change of this order needs, in the order of rule 11.
@@ -107,14 +111,22 @@ def _lock_for_change(
     return order
 
 
-def _after_change(order: Order) -> None:
-    """Recalculate the status (docs/03) and mark the change time.
+def order_status(order: Order, dispatches: list[str]) -> str:
+    """The status an order deserves, from its lines and its dispatches (docs/03)."""
+    if not dispatches:
+        if all(line.cancelled_quantity == line.base_quantity for line in order.lines):
+            return "CANCELLED"
+        return "PREPARING" if order.status == "PREPARING" else "PENDING"
+    if any(line.reserved_quantity or line.shortage for line in order.lines):
+        return "PARTIALLY_DISPATCHED"
+    if all(status == "DELIVERED" for status in dispatches):
+        return "DELIVERED"
+    return "ON_THE_WAY" if "ON_THE_WAY" in dispatches else "DISPATCHED"
 
-    Week 6 only decides between PENDING and CANCELLED; the dispatch statuses
-    arrive in week 7.
-    """
-    if all(line.cancelled_quantity == line.base_quantity for line in order.lines):
-        order.status = "CANCELLED"
+
+def after_change(session: Session, order: Order) -> None:
+    """Recalculate the status and mark the change time."""
+    order.status = order_status(order, dispatch_reader().statuses(session, order.id))
     order.updated_at = datetime.now(UTC)
 
 
@@ -124,12 +136,13 @@ def _reprice(line: OrderLine) -> None:
     The price is the tier of the presentations kept (asked for minus closed),
     looked up in the tiers the line FROZE when it was priced (docs/03 rule 6):
     a later price change in the catalog does not reach this order. Lines older
-    than the frozen tiers keep their price. H-9 is not confirmed by the owner
-    yet: if the answer is "keep the agreed price", only this function changes.
+    than the frozen tiers keep their price. What was rejected at the delivery does
+    not count: the agreed price stays (decided on 23/12). H-9 is not confirmed by
+    the owner yet: if the answer is "keep the agreed price", only this changes.
     """
-    kept = line.kept_quantity // line.factor
-    if kept >= 1 and line.frozen_tiers:
-        line.unit_price = catalog.price_in(line.frozen_tiers, kept)
+    presentations = line.priced_quantity // line.factor
+    if presentations >= 1 and line.frozen_tiers:
+        line.unit_price = catalog.price_in(line.frozen_tiers, presentations)
 
 
 def _price(line: OrderLine, info: catalog.PresentationInfo, quantity: int) -> None:
@@ -178,6 +191,7 @@ def create_order(
             location = catalog.get_location(session, data.location_id)
             if location is None or not location.active:
                 raise BusinessRuleError("The location does not exist or is inactive")
+            _require_not_past(data.delivery_date)
             infos = [(_sellable(session, line.presentation_id), line) for line in data.lines]
             stock.lock(session, ((info.product_id, data.location_id) for info, _ in infos))
             order = Order(
@@ -186,6 +200,7 @@ def create_order(
                 customer_id=data.customer_id,
                 location_id=data.location_id,
                 delivery_mode=data.delivery_mode,
+                delivery_date=data.delivery_date,
                 notes=data.notes,
                 seller_id=user.user_id,
                 seller_name=user.name,
@@ -213,6 +228,40 @@ def create_order(
             raise
         return _same_seller(existing, user), False
     return order, True
+
+
+def _require_not_past(day: date | None) -> None:
+    """A delivery cannot be promised for a day that is over (in Lima)."""
+    if day is not None and day < clock.today():
+        raise BusinessRuleError("The delivery date is in the past")
+
+
+def reschedule(session: Session, user: TokenClaims, order_id: int, data: OrderUpdate) -> Order:
+    """Change or remove the delivery date of an open order (RF-44).
+
+    Only the order's row is locked: neither its lines nor the stock change (rule 11).
+    """
+    with session.begin():
+        order = repo.lock_order_only(session, order_id)
+        if order is None:
+            raise NotFoundError("The order does not exist")
+        if order.status in CLOSED:
+            raise ConflictError(f"The order is {order.status.lower()}: it cannot change")
+        before = order.delivery_date
+        if data.delivery_date != before:
+            _require_not_past(data.delivery_date)
+            order.delivery_date = data.delivery_date
+            order.updated_at = datetime.now(UTC)
+            audit.record(
+                session,
+                user,
+                "order.reschedule",
+                "order",
+                order.id,
+                before={"delivery_date": str(before) if before else None},
+                after={"delivery_date": str(data.delivery_date) if data.delivery_date else None},
+            )
+    return order
 
 
 def _same_seller(order: Order, user: TokenClaims) -> Order:
@@ -250,12 +299,12 @@ def add_line(session: Session, user: TokenClaims, order_id: int, data: OrderLine
     """Add a presentation to an open order; it reserves what is available (rule 3)."""
     with session.begin():
         info = _sellable(session, data.presentation_id)
-        order = _lock_for_change(session, order_id, {info.product_id})
+        order = lock_for_change(session, order_id, {info.product_id})
         if any(line.presentation_id == info.id for line in order.lines):
             raise ConflictError("The presentation is already in the order: change its quantity")
         line = _new_line(session, info, data, order.location_id)
         order.lines.append(line)
-        _after_change(order)
+        after_change(session, order)
         session.flush()
         audit.record(
             session,
@@ -276,10 +325,11 @@ def change_line(
 
     Up: reserves what is available, the rest stays to get. Down: first less to
     get, then reserved units go back to the stock. 0: closes everything not
-    dispatched. The price follows the new quantity (decision 2 of orders).
+    dispatched. The price follows the new quantity (decision 2 of orders); once
+    part of the line went out, with the tiers agreed, never with today's.
     """
     with session.begin():
-        order = _lock_for_change(session, order_id)
+        order = lock_for_change(session, order_id)
         line = next((li for li in order.lines if li.id == line_id), None)
         if line is None:
             raise NotFoundError("The line does not belong to this order")
@@ -298,22 +348,26 @@ def change_line(
                     "quantity can only go down"
                 )
             new_base = catalog.base_units(data.quantity, line.factor)
-            if new_base < line.dispatched_quantity:
-                raise BusinessRuleError("The quantity cannot be less than what was dispatched")
+            gone = line.dispatched_quantity + line.rejected_quantity
+            if new_base < gone:
+                raise BusinessRuleError(
+                    "The quantity cannot be less than what was dispatched (with what was rejected)"
+                )
             _release(
                 session,
                 line,
-                max(0, line.reserved_quantity - (new_base - line.dispatched_quantity)),
+                max(0, line.reserved_quantity - (new_base - gone)),
             )
-            line.cancelled_quantity = 0
+            # What was closed is asked for again; what was rejected never comes back (rule 8).
+            line.cancelled_quantity = line.rejected_quantity
             line.quantity, line.base_quantity = data.quantity, new_base
-            if can_sell:
+            if can_sell and not gone:
                 _price(line, info, data.quantity)  # decision 2: today's tiers
             elif line.frozen_tiers:
                 line.unit_price = catalog.price_in(line.frozen_tiers, data.quantity)
             _reserve_what_is_available(session, line)
         _refill(session, line.product_id, line.location_id)
-        _after_change(order)
+        after_change(session, order)
         session.flush()
         audit.record(
             session,
@@ -341,24 +395,29 @@ def close_shortages(
     the rest moves to the smaller presentations that are sold, with their price.
     """
     with session.begin():
-        order = _lock_for_change(session, order_id)
+        order = lock_for_change(session, order_id)
         lines = [li for li in order.lines if data.line_id in (None, li.id)]
         if data.line_id is not None and not lines:
             raise NotFoundError("The line does not belong to this order")
-        closed = {line.id: line.shortage for line in lines if line.shortage > 0}
-        for line in [li for li in lines if li.shortage > 0]:
-            line.cancelled_quantity += line.shortage
-            presentations = catalog.presentations_of(session, line.product_id)
-            _open_box(session, order, line, presentations)
-            _reprice(line)
-        for product_id in {line.product_id for line in lines}:
-            _refill(session, product_id, order.location_id)
-        _after_change(order)
+        closed = close_lines(session, order, lines)
+        after_change(session, order)
         session.flush()
         audit.record(
             session, user, "order.close_shortages", "order", order.id, after={"closed": closed}
         )
     return order
+
+
+def close_lines(session: Session, order: Order, lines: list[OrderLine]) -> dict[int, int]:
+    """Close the shortage of these lines of a locked order. Returns {line id: units closed}."""
+    closed = {line.id: line.shortage for line in lines if line.shortage > 0}
+    for line in [li for li in lines if li.shortage > 0]:
+        line.cancelled_quantity += line.shortage
+        _open_box(session, order, line, catalog.presentations_of(session, line.product_id))
+        _reprice(line)
+    for product_id in {line.product_id for line in lines}:
+        _refill(session, product_id, order.location_id)
+    return closed
 
 
 def _open_box(
@@ -367,12 +426,15 @@ def _open_box(
     line: OrderLine,
     presentations: list[catalog.PresentationInfo],
 ) -> None:
-    """Move the part that does not fill a whole presentation to smaller ones."""
-    rest = line.kept_quantity % line.factor
+    """Move the part that does not fill a whole presentation to smaller ones.
+
+    Only whole presentations are dispatched, so that part is always still reserved.
+    """
+    rest = line.priced_quantity % line.factor
     if rest == 0:
         return
     if rest > line.reserved_quantity:
-        raise BusinessRuleError("Part of an open box was already dispatched: close it by hand")
+        raise RuntimeError("Part of an open box was dispatched: the order lines are wrong")
     line.reserved_quantity -= rest
     line.cancelled_quantity += rest
     smaller = [p for p in presentations if p.factor < line.factor]
@@ -411,8 +473,8 @@ def _open_box(
 def cancel_order(session: Session, user: TokenClaims, order_id: int) -> Order:
     """Cancel an order with nothing dispatched: reservations go back, nothing is left to get."""
     with session.begin():
-        order = _lock_for_change(session, order_id)
-        if any(line.dispatched_quantity for line in order.lines):
+        order = lock_for_change(session, order_id)
+        if dispatch_reader().statuses(session, order.id):
             raise BusinessRuleError(
                 "Part of the order was dispatched: close what is left instead of cancelling"
             )
@@ -421,7 +483,7 @@ def cancel_order(session: Session, user: TokenClaims, order_id: int) -> Order:
             line.cancelled_quantity = line.base_quantity
         for product_id in {line.product_id for line in order.lines}:
             _refill(session, product_id, order.location_id)
-        _after_change(order)
+        after_change(session, order)
         session.flush()
         audit.record(
             session, user, "order.cancel", "order", order.id, after={"number": order.number}
@@ -432,36 +494,83 @@ def cancel_order(session: Session, user: TokenClaims, order_id: int) -> Order:
 # ---------- payments (UC-20, rule 10) ----------
 
 
-def add_payment(session: Session, user: TokenClaims, order_id: int, data: PaymentIn) -> Payment:
-    """Register money received (or returned, if negative). Payments are never edited."""
-    with session.begin():
-        # Lock the order's row (not its lines: no stock is touched, rule 11): a payment
-        # and a cancellation at the same moment wait for each other, so a payment
-        # never lands on an order that was cancelled while it was being saved.
-        order = repo.lock_order_only(session, order_id)
-        if order is None:
-            raise NotFoundError("The order does not exist")
-        if data.amount > 0 and order.status == "CANCELLED":
-            raise ConflictError("The order is cancelled: it does not take payments")
-        payment = Payment(
-            order_id=order.id,
-            amount=data.amount,
-            method=data.method,
-            notes=data.notes,
-            user_id=user.user_id,
-            user_name=user.name,
-        )
-        session.add(payment)
-        session.flush()
-        audit.record(
-            session,
-            user,
-            "payment.create",
-            "order",
-            order.id,
-            after={"payment_id": payment.id, "amount": str(data.amount), "method": data.method},
-        )
+def add_payment(
+    session: Session, user: TokenClaims, order_id: int, data: PaymentIn, key: UUID
+) -> tuple[Payment, bool]:
+    """Register money received (or returned, if negative). Payments are never edited.
+
+    Idempotent (DT-9): the same Idempotency-Key returns the payment already saved
+    (False = not new), so a retry with a bad signal never charges twice.
+    """
+    try:
+        with session.begin():
+            # Lock the order's row (not its lines: no stock is touched, rule 11): a payment
+            # and a cancellation at the same moment wait for each other, so a payment
+            # never lands on an order that was cancelled while it was being saved.
+            order = repo.lock_order_only(session, order_id)
+            if order is None:
+                raise NotFoundError("The order does not exist")
+            _require_payment_scope(session, user, order_id)
+            existing = repo.payment_by_key(session, key)
+            if existing is not None:
+                return _same_payment(existing, user, order_id, data), False
+            if data.amount > 0 and order.status == "CANCELLED":
+                raise ConflictError("The order is cancelled: it does not take payments")
+            payment = Payment(
+                order_id=order.id,
+                idempotency_key=key,
+                amount=data.amount,
+                method=data.method,
+                notes=data.notes,
+                user_id=user.user_id,
+                user_name=user.name,
+            )
+            session.add(payment)
+            session.flush()
+            audit.record(
+                session,
+                user,
+                "payment.create",
+                "order",
+                order.id,
+                after={"payment_id": payment.id, "amount": str(data.amount), "method": data.method},
+            )
+    except IntegrityError:
+        # The same key arrived at once for another order: the UNIQUE let one through.
+        existing = repo.payment_by_key(session, key)
+        if existing is None:
+            raise
+        return _same_payment(existing, user, order_id, data), False
+    return payment, True
+
+
+def _same_payment(payment: Payment, user: TokenClaims, order_id: int, data: PaymentIn) -> Payment:
+    """A repeated key must be the same payment; otherwise the change would be lost silently."""
+    same = (payment.order_id, payment.user_id, payment.amount, payment.method) == (
+        order_id,
+        user.user_id,
+        data.amount,
+        data.method,
+    )
+    if not same:
+        raise ConflictError("This Idempotency-Key was already used by another payment")
     return payment
+
+
+def _require_payment_scope(session: Session, user: TokenClaims, order_id: int) -> None:
+    """Who cannot read orders (a courier) only sees the payments of what they deliver (D2).
+
+    404 and not 403: it does not reveal which orders exist.
+    """
+    if user.has("order.read") or dispatch_reader().is_courier(session, order_id, user.user_id):
+        return
+    raise NotFoundError("The order does not exist")
+
+
+def list_payments(session: Session, user: TokenClaims, order_id: int) -> list[Payment]:
+    """Payments of an order, oldest first, within the user's scope."""
+    _require_payment_scope(session, user, order_id)
+    return repo.payments_of(session, order_id)
 
 
 def payment_summary(total: Decimal, paid: Decimal) -> PaymentSummary:
@@ -493,6 +602,7 @@ def _summary_fields(order: Order, customer_name: str, paid: Decimal) -> dict:
         "customer_name": customer_name,
         "location_id": order.location_id,
         "delivery_mode": order.delivery_mode,
+        "delivery_date": order.delivery_date,
         "status": order.status,
         "seller_name": order.seller_name,
         "created_at": order.created_at,
@@ -520,6 +630,7 @@ def order_view(session: Session, order: Order) -> OrderOut:
             reserved_quantity=li.reserved_quantity,
             dispatched_quantity=li.dispatched_quantity,
             cancelled_quantity=li.cancelled_quantity,
+            rejected_quantity=li.rejected_quantity,
             shortage=li.shortage,
             amount=li.amount,
         )
@@ -555,11 +666,15 @@ def list_orders(
     seller_id: str | None,
     customer_id: int | None,
     number: int | None,
+    late: bool,
     limit: int,
     offset: int,
 ) -> tuple[list[OrderSummaryOut], int]:
     """Orders, newest first, with totals and payment status."""
-    orders, total = repo.list_orders(session, status, seller_id, customer_id, number, limit, offset)
+    late_before = clock.today() if late else None
+    orders, total = repo.list_orders(
+        session, status, seller_id, customer_id, number, late_before, limit, offset
+    )
     names = catalog.customer_names(session, (o.customer_id for o in orders))
     paid = repo.paid(session, [o.id for o in orders])
     items = [
@@ -567,6 +682,24 @@ def list_orders(
         for o in orders
     ]
     return items, total
+
+
+def orders_summary(session: Session, user: TokenClaims, mine: bool) -> OrdersSummaryOut:
+    """The figures of the home screen (RF-47). Money of the whole business: only with
+    report.view, because a seller must not see how much the store collects."""
+    today = clock.today()
+    starts = clock.day_start(today)
+    created, still_open, late = repo.count_orders(
+        session, today, starts, user.user_id if mine else None
+    )
+    sees_money = user.has("report.view")
+    return OrdersSummaryOut(
+        orders_today=created,
+        open_orders=still_open,
+        late_orders=late,
+        collected_today=repo.collected_since(session, starts) if sees_money else None,
+        balance_due=repo.total_balance_due(session) if sees_money else None,
+    )
 
 
 def list_shortages(session: Session, location_id: int | None) -> list[ShortageOut]:

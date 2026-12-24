@@ -399,6 +399,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/low-stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Low Stock
+         * @description Products below their minimum in a location, the most urgent first (RF-24).
+         */
+        get: operations["get_low_stock_v1_low_stock_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/kardex": {
         parameters: {
             query?: never;
@@ -580,6 +600,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orders-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Orders Summary
+         * @description Orders of today, open and late, for the home screen (RF-47).
+         *
+         *     mine counts only the orders of whoever asks. Money comes only with report.view.
+         */
+        get: operations["get_orders_summary_v1_orders_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -597,7 +639,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Reschedule Order
+         * @description Change or remove the delivery date of an open order (RF-44).
+         */
+        patch: operations["reschedule_order_v1_orders__order_id__patch"];
         trace?: never;
     };
     "/v1/orders/{order_id}/sale-note.pdf": {
@@ -709,13 +755,16 @@ export interface paths {
         };
         /**
          * List Payments
-         * @description Payments of an order, oldest first.
+         * @description Payments of an order, oldest first. A courier: only of the orders they deliver.
          */
         get: operations["list_payments_v1_orders__order_id__payments_get"];
         put?: never;
         /**
          * Add Payment
          * @description Register money received (UC-20). A negative amount returns money: owner only.
+         *
+         *     A courier only reaches the orders they deliver. Retrying with the same
+         *     Idempotency-Key returns the same payment (200), never a second one.
          */
         post: operations["add_payment_v1_orders__order_id__payments_post"];
         delete?: never;
@@ -738,6 +787,175 @@ export interface paths {
         get: operations["list_shortages_v1_shortages_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ready-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ready Orders
+         * @description The warehouse's tray: orders with something reserved, most urgent first (UC-21).
+         */
+        get: operations["list_ready_orders_v1_ready_orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ready-orders/{order_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ready Order
+         * @description One order as the tray shows it: what can leave now and what is still to get.
+         */
+        get: operations["get_ready_order_v1_ready_orders__order_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{order_id}/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Order
+         * @description Mark an order as being prepared (UC-21).
+         */
+        post: operations["prepare_order_v1_orders__order_id__prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{order_id}/dispatches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Dispatch
+         * @description Send all or part of what is reserved; the stock goes down now (UC-22).
+         *
+         *     close_rest also needs order.close_shortage (H-10).
+         */
+        post: operations["create_dispatch_v1_orders__order_id__dispatches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Dispatches
+         * @description Dispatches, newest first. A courier gets only the ones assigned to them.
+         *
+         *     pending: only the ones not delivered yet, oldest first. mine: only the ones that
+         *     whoever asks has to deliver, also for who can see them all.
+         */
+        get: operations["list_dispatches_v1_dispatches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatches/{dispatch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dispatch
+         * @description One dispatch, with the customer's data and what is left to collect.
+         */
+        get: operations["get_dispatch_v1_dispatches__dispatch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Dispatch
+         * @description Complete the boleta or factura, or change the courier before leaving.
+         */
+        patch: operations["update_dispatch_v1_dispatches__dispatch_id__patch"];
+        trace?: never;
+    };
+    "/v1/dispatches/{dispatch_id}/on-the-way": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark On The Way
+         * @description The courier left with the goods (UC-24).
+         */
+        post: operations["mark_on_the_way_v1_dispatches__dispatch_id__on_the_way_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatches/{dispatch_id}/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deliver
+         * @description The customer received it; what they rejected goes back to the stock (UC-25).
+         */
+        post: operations["deliver_v1_dispatches__dispatch_id__deliver_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -903,6 +1121,16 @@ export interface components {
             line_id?: number | null;
         };
         /**
+         * CourierIn
+         * @description Who delivers: id and name chosen from auth's list of couriers (docs/06 D1.3).
+         */
+        CourierIn: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * CustomerCreate
          * @description New customer. The document is optional (generic customers, docs/09).
          */
@@ -965,6 +1193,136 @@ export interface components {
             phone?: string | null;
             /** Active */
             active?: boolean | null;
+        };
+        /**
+         * DeliveryIn
+         * @description The delivery: by default the customer accepts everything (UC-25).
+         */
+        DeliveryIn: {
+            /** Rejected */
+            rejected?: components["schemas"]["RejectedIn"][];
+        };
+        /**
+         * DispatchCreate
+         * @description What leaves. Without lines: everything reserved, in whole presentations.
+         */
+        DispatchCreate: {
+            /** Lines */
+            lines?: components["schemas"]["DispatchLineIn"][] | null;
+            /**
+             * Close Rest
+             * @description The customer does not wait: close what is still to get and send the rest
+             * @default false
+             */
+            close_rest: boolean;
+            /** @description Required unless the customer picks the order up */
+            courier?: components["schemas"]["CourierIn"] | null;
+            receipt?: components["schemas"]["ReceiptIn"] | null;
+        };
+        /**
+         * DispatchLineIn
+         * @description How many whole presentations of an order line leave now.
+         */
+        DispatchLineIn: {
+            /** Order Line Id */
+            order_line_id: number;
+            /** Quantity */
+            quantity: number;
+        };
+        /**
+         * DispatchLineOut
+         * @description What was sent of a product, without prices.
+         */
+        DispatchLineOut: {
+            /** Id */
+            id: number;
+            /** Order Line Id */
+            order_line_id: number;
+            /** Sku */
+            sku: string;
+            /** Product Name */
+            product_name: string;
+            /** Presentation Name */
+            presentation_name: string;
+            /** Factor */
+            factor: number;
+            /**
+             * Quantity
+             * @description Units sent, in the base unit
+             */
+            quantity: number;
+            /**
+             * Rejected Quantity
+             * @description Units sent back, in the base unit
+             */
+            rejected_quantity: number;
+        };
+        /**
+         * DispatchOut
+         * @description A dispatch with what is needed to deliver it and collect the money.
+         */
+        DispatchOut: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: number;
+            /** Order Id */
+            order_id: number;
+            /** Order Number */
+            order_number: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "DISPATCHED" | "ON_THE_WAY" | "DELIVERED";
+            /** Delivery Mode */
+            delivery_mode: string;
+            /** Delivery Date */
+            delivery_date: string | null;
+            /** Location Id */
+            location_id: number;
+            /** Customer Name */
+            customer_name: string;
+            /** Customer Address */
+            customer_address: string | null;
+            /** Customer Phone */
+            customer_phone: string | null;
+            /** Order Notes */
+            order_notes: string | null;
+            /**
+             * Balance Due
+             * @description What the customer still owes of the whole order
+             */
+            balance_due: string;
+            /** Prepared By Name */
+            prepared_by_name: string;
+            /** Courier Id */
+            courier_id: string | null;
+            /** Courier Name */
+            courier_name: string | null;
+            /** Receipt Type */
+            receipt_type: string | null;
+            /** Receipt Number */
+            receipt_number: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** On The Way At */
+            on_the_way_at: string | null;
+            /** Delivered At */
+            delivered_at: string | null;
+            /** Lines */
+            lines: components["schemas"]["DispatchLineOut"][];
+        };
+        /**
+         * DispatchUpdate
+         * @description Complete the receipt, or change the courier before it leaves.
+         */
+        DispatchUpdate: {
+            courier?: components["schemas"]["CourierIn"] | null;
+            receipt?: components["schemas"]["ReceiptIn"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1103,6 +1461,26 @@ export interface components {
             active?: boolean | null;
         };
         /**
+         * LowStockOut
+         * @description A product below its minimum in one location (RF-24), in base units.
+         */
+        LowStockOut: {
+            /** Product Id */
+            product_id: number;
+            /** Sku */
+            sku: string;
+            /** Product Name */
+            product_name: string;
+            /** Location Id */
+            location_id: number;
+            /** Location Name */
+            location_name: string;
+            /** Available */
+            available: number;
+            /** Minimum */
+            minimum: number;
+        };
+        /**
          * MinimumStockIn
          * @description Alert threshold in base units (0 means no alert).
          */
@@ -1184,6 +1562,11 @@ export interface components {
              * @enum {string}
              */
             delivery_mode: "PICKUP" | "OWN_DELIVERY" | "AGENCY";
+            /**
+             * Delivery Date
+             * @description Day the customer expects it; empty: as soon as possible
+             */
+            delivery_date?: string | null;
             /** Notes */
             notes?: string | null;
             /** Lines */
@@ -1230,6 +1613,11 @@ export interface components {
             dispatched_quantity: number;
             /** Cancelled Quantity */
             cancelled_quantity: number;
+            /**
+             * Rejected Quantity
+             * @description Part of cancelled: sent back at the delivery
+             */
+            rejected_quantity: number;
             /**
              * Shortage
              * @description Units still to get (waiting for stock)
@@ -1280,6 +1668,8 @@ export interface components {
             location_id: number;
             /** Delivery Mode */
             delivery_mode: string;
+            /** Delivery Date */
+            delivery_date: string | null;
             /** Status */
             status: string;
             /** Seller Name */
@@ -1342,6 +1732,8 @@ export interface components {
             location_id: number;
             /** Delivery Mode */
             delivery_mode: string;
+            /** Delivery Date */
+            delivery_date: string | null;
             /** Status */
             status: string;
             /** Seller Name */
@@ -1354,10 +1746,56 @@ export interface components {
             /** Has Shortage */
             has_shortage: boolean;
         };
+        /**
+         * OrderUpdate
+         * @description Reschedule an order. null removes the date: as soon as possible.
+         */
+        OrderUpdate: {
+            /** Delivery Date */
+            delivery_date: string | null;
+        };
+        /**
+         * OrdersSummaryOut
+         * @description The figures of the home screen (RF-47). Money only for who sees reports.
+         */
+        OrdersSummaryOut: {
+            /**
+             * Orders Today
+             * @description Created today, without the cancelled ones
+             */
+            orders_today: number;
+            /**
+             * Open Orders
+             * @description Neither delivered nor cancelled
+             */
+            open_orders: number;
+            /**
+             * Late Orders
+             * @description Open, with a delivery date before today
+             */
+            late_orders: number;
+            /**
+             * Collected Today
+             * @description Needs report.view; null without it
+             */
+            collected_today: string | null;
+            /**
+             * Balance Due
+             * @description What customers owe in total. Needs report.view; null without it
+             */
+            balance_due: string | null;
+        };
         /** Page[AdjustmentOut] */
         Page_AdjustmentOut_: {
             /** Items */
             items: components["schemas"]["AdjustmentOut"][];
+            /** Total */
+            total: number;
+        };
+        /** Page[DispatchOut] */
+        Page_DispatchOut_: {
+            /** Items */
+            items: components["schemas"]["DispatchOut"][];
             /** Total */
             total: number;
         };
@@ -1379,6 +1817,13 @@ export interface components {
         Page_ProductStockOut_: {
             /** Items */
             items: components["schemas"]["ProductStockOut"][];
+            /** Total */
+            total: number;
+        };
+        /** Page[ReadyOrderOut] */
+        Page_ReadyOrderOut_: {
+            /** Items */
+            items: components["schemas"]["ReadyOrderOut"][];
             /** Total */
             total: number;
         };
@@ -1603,6 +2048,63 @@ export interface components {
             active?: boolean | null;
         };
         /**
+         * ReadyLineOut
+         * @description An order line in the tray.
+         */
+        ReadyLineOut: {
+            /** Order Line Id */
+            order_line_id: number;
+            /** Sku */
+            sku: string;
+            /** Product Name */
+            product_name: string;
+            /** Presentation Name */
+            presentation_name: string;
+            /** Factor */
+            factor: number;
+            /**
+             * Reserved
+             * @description Units reserved, in the base unit
+             */
+            reserved: number;
+            /**
+             * Shortage
+             * @description Units still to get, in the base unit
+             */
+            shortage: number;
+            /**
+             * Ready
+             * @description Whole presentations that can leave now
+             */
+            ready: number;
+        };
+        /**
+         * ReadyOrderOut
+         * @description An order in the tray of the warehouse. No prices.
+         */
+        ReadyOrderOut: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: number;
+            /** Status */
+            status: string;
+            /** Delivery Mode */
+            delivery_mode: string;
+            /** Delivery Date */
+            delivery_date: string | null;
+            /** Location Id */
+            location_id: number;
+            /** Customer Name */
+            customer_name: string;
+            /** Seller Name */
+            seller_name: string;
+            /** Notes */
+            notes: string | null;
+            /** Lines */
+            lines: components["schemas"]["ReadyLineOut"][];
+        };
+        /**
          * ReceiptCreate
          * @description Goods received from a supplier, with the invoice or delivery note number.
          */
@@ -1617,6 +2119,19 @@ export interface components {
             notes?: string | null;
             /** Lines */
             lines: components["schemas"]["ReceiptLineIn"][];
+        };
+        /**
+         * ReceiptIn
+         * @description The boleta or factura issued in the other system.
+         */
+        ReceiptIn: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "BOLETA" | "FACTURA";
+            /** Number */
+            number: string;
         };
         /**
          * ReceiptLineIn
@@ -1668,6 +2183,16 @@ export interface components {
             notes: string | null;
             /** Lines */
             lines: components["schemas"]["ReceiptLineOut"][];
+        };
+        /**
+         * RejectedIn
+         * @description Units (base unit) of a dispatch line that the customer did not accept.
+         */
+        RejectedIn: {
+            /** Line Id */
+            line_id: number;
+            /** Units */
+            units: number;
         };
         /**
          * RowError
@@ -3068,6 +3593,40 @@ export interface operations {
             };
         };
     };
+    get_low_stock_v1_low_stock_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LowStockOut"][];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_kardex_v1_kardex_get: {
         parameters: {
             query: {
@@ -3558,6 +4117,8 @@ export interface operations {
                 seller_id?: string | null;
                 customer_id?: number | null;
                 number?: number | null;
+                /** @description Only open ones, due before today */
+                late?: boolean;
                 limit?: number;
                 offset?: number;
             };
@@ -3665,6 +4226,51 @@ export interface operations {
             };
         };
     };
+    get_orders_summary_v1_orders_summary_get: {
+        parameters: {
+            query?: {
+                mine?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrdersSummaryOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_order_v1_orders__order_id__get: {
         parameters: {
             query?: never;
@@ -3714,6 +4320,67 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    reschedule_order_v1_orders__order_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The order or line does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The order is closed, or changed meanwhile (retry) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The change breaks a business rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -4044,6 +4711,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4058,7 +4732,10 @@ export interface operations {
     add_payment_v1_orders__order_id__payments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID per payment, created by the app; repeat it on retries */
+                "Idempotency-Key": string;
+            };
             path: {
                 order_id: number;
             };
@@ -4070,6 +4747,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Already saved with this Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -4100,7 +4786,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The order is cancelled */
+            /** @description The order is cancelled, or the key belongs to another payment */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4160,6 +4846,516 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_ready_orders_v1_ready_orders_get: {
+        parameters: {
+            query?: {
+                location_id?: number | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ReadyOrderOut_"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ready_order_v1_ready_orders__order_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyOrderOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_order_v1_orders__order_id__prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyOrderOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It does not exist, or it is assigned to another courier */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Its status does not allow it, or it changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The change breaks a business rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_dispatch_v1_orders__order_id__dispatches_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per dispatch, created by the app; repeat it on retries */
+                "Idempotency-Key": string;
+            };
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DispatchCreate"];
+            };
+        };
+        responses: {
+            /** @description Already created with this Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It does not exist, or it is assigned to another courier */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Its status does not allow it, or it changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The change breaks a business rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_dispatches_v1_dispatches_get: {
+        parameters: {
+            query?: {
+                status?: ("DISPATCHED" | "ON_THE_WAY" | "DELIVERED") | null;
+                order_id?: number | null;
+                pending?: boolean;
+                mine?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DispatchOut_"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dispatch_v1_dispatches__dispatch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dispatch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_dispatch_v1_dispatches__dispatch_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dispatch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DispatchUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It does not exist, or it is assigned to another courier */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Its status does not allow it, or it changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The change breaks a business rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mark_on_the_way_v1_dispatches__dispatch_id__on_the_way_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dispatch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It does not exist, or it is assigned to another courier */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Its status does not allow it, or it changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The change breaks a business rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deliver_v1_dispatches__dispatch_id__deliver_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dispatch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It does not exist, or it is assigned to another courier */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Its status does not allow it, or it changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The change breaks a business rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

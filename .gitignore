@@ -13,6 +13,9 @@ secrets/
 # Excepción: la plantilla en blanco de la entrevista sí se publica.
 !docs/entrevista/Guia_Entrevista_Sistema_Almacen.xlsx
 
+# El logo real identifica al negocio: solo en cada servidor, nunca en el repo.
+infra/brand/
+
 # ---- Python ----
 .venv/
 __pycache__/

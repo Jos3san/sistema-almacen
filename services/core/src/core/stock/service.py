@@ -1,7 +1,7 @@
 """Business rules of the stock (docs/09, docs/03 rules 1, 2, 11, 13).
 
 There is ONE way to change stock: apply_movements(). Receipts, transfers and
-approved adjustments (and, later, dispatches and returns) all go through it.
+approved adjustments, dispatches and returns all go through it.
 The stock is never edited directly (rule 1).
 """
 
@@ -18,6 +18,7 @@ from core.catalog import public as catalog
 from core.db import retry_once_on_deadlock
 from core.errors import BusinessRuleError, ConflictError, NotFoundError
 from core.stock import repository as repo
+from core.stock.hooks import reservation_hooks
 from core.stock.models import (
     Adjustment,
     AdjustmentLine,
@@ -27,10 +28,10 @@ from core.stock.models import (
     Transfer,
     TransferLine,
 )
-from core.stock.public import reservation_hooks
 from core.stock.schemas import (
     AdjustmentCreate,
     LocationStockOut,
+    LowStockOut,
     ProductStockOut,
     ReceiptCreate,
     TransferCreate,
@@ -363,3 +364,30 @@ def stock_view(
             )
         )
     return items, total
+
+
+def low_stock(session: Session) -> list[LowStockOut]:
+    """What is below its minimum in each location, the most urgent first (RF-24).
+
+    Compared with what is AVAILABLE, like the mark of stock_view: what is reserved for
+    an order is no longer there to sell.
+    """
+    minimums = catalog.every_minimum(session)
+    balances = repo.balances_of(session, [m.product_id for m in minimums])
+    rows = []
+    for m in minimums:
+        balance = balances.get((m.product_id, m.location_id))
+        available = balance.available if balance else 0
+        if available < m.quantity:
+            rows.append(
+                LowStockOut(
+                    product_id=m.product_id,
+                    sku=m.sku,
+                    product_name=m.product_name,
+                    location_id=m.location_id,
+                    location_name=m.location_name,
+                    available=available,
+                    minimum=m.quantity,
+                )
+            )
+    return sorted(rows, key=lambda row: row.available / row.minimum)

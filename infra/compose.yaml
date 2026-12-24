@@ -72,9 +72,12 @@ services:
       BUSINESS_RUC: ${BUSINESS_RUC:-20000000001}
       BUSINESS_ADDRESS: ${BUSINESS_ADDRESS:-Av. Ejemplo 123, Lima}
       BUSINESS_PHONE: ${BUSINESS_PHONE:-999 000 000}
+      # infra/brand/logo.png (ignored by Git): without the file, the note has no logo.
+      BUSINESS_LOGO_PATH: /run/brand/logo.png
     volumes:
       # Created by infra/scripts/generate_jwt_keys.py; never committed.
       - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+      - ./brand:/run/brand:ro
     depends_on:
       db:
         condition: service_healthy
@@ -176,6 +179,7 @@ services:
       - /config:mode=1777
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./brand:/srv-brand:ro
     ports:
       # Local only: http://localhost. Staging and production use 80/443 with HTTPS (T-14).
       - "127.0.0.1:80:8080"

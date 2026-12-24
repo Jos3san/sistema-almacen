@@ -18,6 +18,7 @@ from core.stock.schemas import (
     AdjustmentOut,
     AdjustmentStatus,
     InitialInventoryReport,
+    LowStockOut,
     MovementOut,
     Page,
     ProductStockOut,
@@ -36,6 +37,7 @@ Receiver = Annotated[TokenClaims, Depends(guard.require("stock.receive"))]
 Transferrer = Annotated[TokenClaims, Depends(guard.require("stock.transfer"))]
 AdjustmentRequester = Annotated[TokenClaims, Depends(guard.require("adjustment.request"))]
 AdjustmentApprover = Annotated[TokenClaims, Depends(guard.require("adjustment.approve"))]
+ReportViewer = Annotated[TokenClaims, Depends(guard.require("report.view"))]
 InitialLoader = Annotated[TokenClaims, Depends(guard.require("inventory.initial_load"))]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
@@ -59,6 +61,12 @@ def get_stock(
     marks (UC-10)."""
     items, total = service.stock_view(session, q, location_id, limit, offset)
     return Page[ProductStockOut](items=items, total=total)
+
+
+@router.get("/low-stock", responses=_ERRORS)
+def get_low_stock(_: ReportViewer, session: DbSession) -> list[LowStockOut]:
+    """Products below their minimum in a location, the most urgent first (RF-24)."""
+    return service.low_stock(session)
 
 
 @router.get("/kardex", responses=_ERRORS)

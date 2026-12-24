@@ -1,6 +1,7 @@
 """Database queries of the orders module. Locking lives here; rules live in the service."""
 
-from datetime import datetime
+from collections.abc import Iterable
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -8,6 +9,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from core.orders.models import Order, OrderLine, Payment
+
+_CLOSED = ("CANCELLED", "DELIVERED")
 
 # A line waits for stock while something is not reserved, dispatched or closed.
 _WAITING = OrderLine.base_quantity > (
@@ -105,6 +108,51 @@ def lock_reserved_lines(session: Session, product_id: int, location_id: int) -> 
     )
 
 
+def payment_by_key(session: Session, key: UUID) -> Payment | None:
+    """The payment registered with this Idempotency-Key, if any (DT-9)."""
+    return session.scalar(select(Payment).where(Payment.idempotency_key == key))
+
+
+def list_ready(
+    session: Session, location_id: int | None, limit: int, offset: int
+) -> tuple[list[Order], int]:
+    """Orders with something reserved to dispatch, most urgent first (the tray, UC-21).
+
+    An order without a delivery date counts as due the day it was created: it never
+    ends up behind the ones promised for later. The oldest first within a day.
+    """
+    conditions = [
+        Order.status.not_in(_CLOSED),
+        Order.lines.any(OrderLine.reserved_quantity > 0),
+    ]
+    if location_id is not None:
+        conditions.append(Order.location_id == location_id)
+    total = session.scalar(select(func.count(Order.id)).where(*conditions))
+    page = session.scalars(
+        select(Order)
+        .where(*conditions)
+        .options(selectinload(Order.lines))
+        .order_by(
+            func.coalesce(
+                Order.delivery_date, func.date(func.timezone("America/Lima", Order.created_at))
+            ),
+            Order.id,
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(page), total or 0
+
+
+def get_many(session: Session, order_ids: Iterable[int]) -> list[Order]:
+    """Several orders with their lines."""
+    return list(
+        session.scalars(
+            select(Order).where(Order.id.in_(set(order_ids))).options(selectinload(Order.lines))
+        )
+    )
+
+
 def paid(session: Session, order_ids: list[int]) -> dict[int, Decimal]:
     """Sum of the payments of each order (missing orders paid nothing)."""
     if not order_ids:
@@ -123,6 +171,7 @@ def list_orders(
     seller_id: str | None,
     customer_id: int | None,
     number: int | None,
+    late_before: date | None,
     limit: int,
     offset: int,
 ) -> tuple[list[Order], int]:
@@ -136,6 +185,8 @@ def list_orders(
         conditions.append(Order.customer_id == customer_id)
     if number is not None:
         conditions.append(Order.number == number)
+    if late_before is not None:
+        conditions += [Order.delivery_date < late_before, Order.status.not_in(_CLOSED)]
     total = session.scalar(select(func.count(Order.id)).where(*conditions))
     page = session.scalars(
         select(Order)
@@ -181,6 +232,58 @@ def shortages(
     if location_id is not None:
         query = query.where(OrderLine.location_id == location_id)
     return [tuple(row) for row in session.execute(query)]
+
+
+def count_orders(
+    session: Session, today: date, today_starts: datetime, seller_id: str | None
+) -> tuple[int, int, int]:
+    """(created today, still open, open and late), of one seller or of everybody."""
+    is_open = Order.status.not_in(_CLOSED)
+    query = select(
+        func.count().filter(Order.created_at >= today_starts, Order.status != "CANCELLED"),
+        func.count().filter(is_open),
+        func.count().filter(is_open, Order.delivery_date < today),
+    ).select_from(Order)
+    if seller_id is not None:
+        query = query.where(Order.seller_id == seller_id)
+    return tuple(session.execute(query).one())
+
+
+def collected_since(session: Session, moment: datetime) -> Decimal:
+    """Money received since a moment, minus what was returned."""
+    return session.scalar(
+        select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.paid_at >= moment)
+    )
+
+
+def total_balance_due(session: Session) -> Decimal:
+    """What customers owe in all the orders. An order paid in excess does not lower it.
+
+    The same formula as OrderLine.amount and payment_summary, in the database: reading
+    every order into Python to add them up would get slower each month.
+    """
+    amount = func.round(
+        OrderLine.unit_price
+        * (OrderLine.base_quantity - OrderLine.cancelled_quantity)
+        / OrderLine.factor,
+        2,
+    )
+    totals = (
+        select(OrderLine.order_id, func.sum(amount).label("total"))
+        .group_by(OrderLine.order_id)
+        .subquery()
+    )
+    payments = (
+        select(Payment.order_id, func.sum(Payment.amount).label("paid"))
+        .group_by(Payment.order_id)
+        .subquery()
+    )
+    owed = func.greatest(totals.c.total - func.coalesce(payments.c.paid, 0), 0)
+    return session.scalar(
+        select(func.coalesce(func.sum(owed), 0))
+        .select_from(totals)
+        .outerjoin(payments, payments.c.order_id == totals.c.order_id)
+    )
 
 
 def reserved_sum(session: Session, product_id: int, location_id: int) -> int:

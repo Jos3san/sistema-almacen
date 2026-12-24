@@ -1,6 +1,6 @@
 """Tables of the orders module (docs/09). The quantity invariant is a CHECK in the database."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
@@ -30,6 +30,8 @@ class Order(Base):
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
     location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
     delivery_mode: Mapped[str] = mapped_column(String(12))
+    # The day the customer expects it (RF-44); empty means as soon as possible.
+    delivery_date: Mapped[date | None]
     status: Mapped[str] = mapped_column(String(20), default="PENDING")
     notes: Mapped[str | None] = mapped_column(String(500))
     seller_id: Mapped[str] = mapped_column(String(64))
@@ -71,6 +73,9 @@ class OrderLine(Base):
     reserved_quantity: Mapped[int] = mapped_column(default=0)
     dispatched_quantity: Mapped[int] = mapped_column(default=0)
     cancelled_quantity: Mapped[int] = mapped_column(default=0)
+    # Part of cancelled_quantity: what the customer sent back at the delivery (rule 8).
+    # Kept apart because it never returns to the order and never changes the price.
+    rejected_quantity: Mapped[int] = mapped_column(default=0)
 
     @property
     def shortage(self) -> int:
@@ -86,6 +91,11 @@ class OrderLine(Base):
     def kept_quantity(self) -> int:
         """Units the customer will take: everything asked for except what was closed."""
         return self.base_quantity - self.cancelled_quantity
+
+    @property
+    def priced_quantity(self) -> int:
+        """Units that decide the price tier: a rejection does not change it (23/12)."""
+        return self.kept_quantity + self.rejected_quantity
 
     def freeze_tiers(self, tiers: tuple[tuple[int, Decimal], ...]) -> None:
         """Keep the presentation's current price tiers in the line (when it is priced)."""
@@ -110,6 +120,8 @@ class Payment(Base):
 
     id: Mapped[int] = _id()
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    # Empty only in payments older than the key (DT-9).
+    idempotency_key: Mapped[UUID | None]
     paid_at: Mapped[datetime] = mapped_column(server_default=func.now())
     amount: Mapped[Decimal] = mapped_column(Money)
     method: Mapped[str] = mapped_column(String(15))
