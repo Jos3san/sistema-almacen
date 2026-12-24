@@ -2,7 +2,9 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from auth.users.schemas import Password
 
 
 class LoginRequest(BaseModel):
@@ -10,6 +12,15 @@ class LoginRequest(BaseModel):
 
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=128)
+
+
+class PasswordChange(BaseModel):
+    """A person changes their own password: they must know the current one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: Password
 
 
 class TokenResponse(BaseModel):

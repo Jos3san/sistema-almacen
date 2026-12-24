@@ -13,6 +13,8 @@ interface SessionContextValue {
   /** Throws SessionError with a message for the screen. */
   signIn: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  /** Change your own password. Throws SessionError with a message for the screen. */
+  changePassword: (current: string, next: string) => Promise<void>
   /** Renew the session now; returns the new access token, or null if it ended. */
   renewToken: () => Promise<string | null>
 }

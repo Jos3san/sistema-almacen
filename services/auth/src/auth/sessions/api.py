@@ -3,17 +3,20 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
+from almacen_security import TokenClaims
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from auth.config import get_settings
 from auth.db import get_session
+from auth.security import guard
 from auth.sessions import service
-from auth.sessions.schemas import LoginRequest, TokenResponse
+from auth.sessions.schemas import LoginRequest, PasswordChange, TokenResponse
 
 router = APIRouter(prefix="/v1", tags=["sessions"])
 
 DbSession = Annotated[Session, Depends(get_session)]
+LoggedIn = Annotated[TokenClaims, Depends(guard.current_user())]
 _UNAUTHORIZED = {401: {"description": "Invalid credentials or session"}}
 
 
@@ -75,6 +78,24 @@ def refresh(request: Request, response: Response, session: DbSession) -> TokenRe
         _clear_refresh_cookie(response)
         error.headers = {"set-cookie": response.headers["set-cookie"]}
         raise error from None
+    _set_refresh_cookie(response, issued.refresh_token)
+    return TokenResponse(access_token=issued.access_token, expires_in=issued.expires_in)
+
+
+@router.put(
+    "/me/password",
+    responses={
+        401: {"description": "Missing or invalid token"},
+        403: {"description": "Wrong current password, or locked after 5 wrong ones"},
+    },
+)
+def change_my_password(
+    body: PasswordChange, user: LoggedIn, response: Response, session: DbSession
+) -> TokenResponse:
+    """Change your own password. Closes your sessions on other devices; this one goes on."""
+    issued = service.change_password(
+        session, user, body.current_password, body.new_password, datetime.now(UTC)
+    )
     _set_refresh_cookie(response, issued.refresh_token)
     return TokenResponse(access_token=issued.access_token, expires_in=issued.expires_in)
 

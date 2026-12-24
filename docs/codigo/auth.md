@@ -64,7 +64,9 @@ Un permiso nuevo llega con **su propia migración**, nunca editando la primera (
 | Access token | JWT RS256 de 15 minutos con `sub`, `name`, `perms`, `iss`, `aud`, `iat`, `exp`. Los permisos se calculan al momento: perfiles + permisos sueltos |
 | Refresh token | 256 bits aleatorios; en la base va solo su hash. Viaja en una cookie `HttpOnly` (JavaScript no la lee), `Secure` (solo HTTPS), `SameSite=Strict` (otros sitios no la envían) y `Path=/api/auth/v1` |
 | Rotación (HU-02) | Cada `/refresh` revoca el token usado y entrega uno nuevo |
-| Robo de token | Si llega un refresh token **ya rotado**, alguien lo copió: se revocan **todas** las sesiones del usuario y queda un aviso en el log |
+| Robo de token | Si llega un refresh token **ya rotado** (tiene `replaced_by`), alguien lo copió: se revocan **todas** las sesiones del usuario y queda un aviso en el log |
+| Equipo con la sesión cerrada (23/12) | Un token cerrado a propósito (salir, cambio de contraseña) solo se rechaza. Antes se tomaba como robo: al cambiar la contraseña, el celular viejo intentaba renovar y **cerraba también la sesión nueva** |
+| Cambiar mi contraseña (23/12) | Pide la actual: quien encuentre un celular desbloqueado no puede quedarse con la cuenta. Equivocarse cuenta para el bloqueo, igual que en el login. Cierra las demás sesiones y abre una nueva en ese equipo. Responde 403 y no 401, porque ante un 401 la app renueva la sesión y reintenta |
 | Cambio de permisos | Se aplica en el siguiente refresh (máximo 15 minutos) |
 | Logout (HU-03) | Revoca el refresh token y borra la cookie. Repetirlo no falla |
 | Rehash | Si argon2 cambia sus parámetros recomendados, el hash se recalcula en el siguiente login correcto |
@@ -88,6 +90,7 @@ Un permiso nuevo llega con **su propia migración**, nunca editando la primera (
 | `POST /api/auth/v1/login` `{email, password}` | `200 {access_token, token_type, expires_in}` + cookie; `401`; `422` si los datos son absurdos (contraseña > 128 caracteres) | Ninguno |
 | `POST /api/auth/v1/refresh` (cookie) | `200` con token nuevo + cookie rotada; `401` y borra la cookie | Cookie válida |
 | `POST /api/auth/v1/logout` (cookie) | `204` y borra la cookie | Ninguno |
+| `PUT /api/auth/v1/me/password` `{current_password, new_password}` (23/12) | `200` con token nuevo + cookie; `403` si la actual no es correcta o la cuenta está bloqueada; `422` si la nueva es corta o igual | Solo sesión iniciada |
 | `GET`, `POST /api/auth/v1/users` | Lista / usuario creado | `user.manage` |
 | `PATCH /api/auth/v1/users/{id}` `{email, name, active, profiles, permissions}` | Usuario cambiado | `user.manage` |
 | `PUT /api/auth/v1/users/{id}/password` · `POST .../unlock` | `204` | `user.manage` |
@@ -102,12 +105,13 @@ docker compose -f infra/compose.yaml --profile setup run --rm auth-bootstrap
 ```
 Lee `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` y `BOOTSTRAP_ADMIN_PASSWORD` (mínimo 12 caracteres) de `infra/.env`. Si ya existe un dueño activo, no hace nada. El servicio `auth-bootstrap` tiene `profiles: ["setup"]`: `up` no lo arranca, solo corre cuando se pide.
 
-## Tests (41, contra PostgreSQL real)
+## Tests (49, contra PostgreSQL real)
 | Archivo | Prueba |
 | --- | --- |
 | `conftest.py` | Levanta PostgreSQL con **los scripts de `infra/postgres/init`**, migra como `auth_owner`, prueba la API como `auth_app`, genera una clave de prueba y vacía las tablas entre tests |
 | `test_login.py` | Token con los permisos del perfil; cookie segura; email sin importar mayúsculas; misma respuesta para contraseña incorrecta y email inexistente; inactivo; bloqueo a los 5 intentos; un login correcto reinicia el contador; contraseña gigante → 422 |
 | `test_refresh_and_logout.py` | Rotación; **robo de token** (reuso revoca todo); sin cookie; token inventado; vencido; permisos nuevos en el refresh; logout; logout sin sesión |
+| `test_change_password.py` | Funciona con la nueva y no con la vieja; auditoría sin contraseñas; los demás equipos se cierran y este sigue; contraseña actual incorrecta; bloqueo a los 5 intentos; usuario desactivado; validación de la nueva |
 | `test_users.py` | 401/403 en cada endpoint; alta y cambios con auditoría; desactivar cierra sesiones; último administrador; administrador despedido con token vigente; dos administradores a la vez; contraseña nueva; desbloqueo |
 | `test_bootstrap_and_health.py` | Crea el dueño y puede entrar; no crea un segundo dueño; rechaza contraseñas cortas; health; `auth_app` no puede crear tablas; **`auth_app` no puede conectarse a `core_db`** |
 
@@ -115,5 +119,5 @@ Lee `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` y `BOOTSTRAP_ADMIN_PASSWORD`
 Los mismos que core: `uv sync`, `uv run pytest` (con Docker Desktop encendido), `uv run ruff format .`, `uv run ruff check .`, `uv run alembic revision -m "..."`.
 
 ## Pendientes
-- Cada usuario debería poder **cambiar su propia contraseña**: hoy la pone el dueño y la conoce, así que podría entrar como esa persona. Las pantallas de usuarios (23/12) ya permiten que el dueño genere una clave al azar, pero falta que la persona la cambie.
+- Obligar a cambiar la contraseña inicial en el primer ingreso: hoy la pantalla solo lo recomienda. Decidirlo antes de producción.
 - `logging_config.py` y el middleware de logs están copiados de core. Si un tercer servicio los necesita, pasan a una librería compartida (DRY, docs/06 D1.11); con dos copias, todavía es más simple así.

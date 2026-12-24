@@ -1,7 +1,7 @@
 /** Tests for the session logic, with a fake fetch instead of the real auth service. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { MESSAGES, SessionError, login, readUser, refresh } from './session'
+import { MESSAGES, SessionError, changePassword, login, readUser, refresh } from './session'
 
 /** A token whose payload has a name with accents (the signature is not checked here). */
 function fakeToken(name = 'Dueña Ñandú'): string {
@@ -54,6 +54,44 @@ describe('login', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
 
     await expect(login('a@example.com', 'x')).rejects.toBeInstanceOf(SessionError)
+  })
+})
+
+describe('changePassword', () => {
+  it('sends the token and returns the new session', async () => {
+    const seen: Request[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        seen.push(request.clone())
+        return Response.json({ access_token: fakeToken(), expires_in: 900 })
+      }),
+    )
+
+    const session = await changePassword('token', 'actual', 'una-frase-larga')
+
+    expect(session.user.id).toBe('user-1')
+    expect(seen[0].method).toBe('PUT')
+    expect(seen[0].headers.get('Authorization')).toBe('Bearer token')
+    expect(await seen[0].json()).toEqual({
+      current_password: 'actual',
+      new_password: 'una-frase-larga',
+    })
+  })
+
+  it.each([
+    [403, MESSAGES.wrongCurrent],
+    [422, MESSAGES.invalidNew],
+    [401, MESSAGES.expired],
+    [502, MESSAGES.changeUnknown],
+  ])('answers %i with a message in Spanish', async (status, message) => {
+    answer(status)
+    await expect(changePassword('token', 'a', 'b')).rejects.toThrow(message)
+  })
+
+  it('warns that it may have changed when the answer is lost', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    await expect(changePassword('token', 'a', 'b')).rejects.toThrow(MESSAGES.changeUnknown)
   })
 })
 

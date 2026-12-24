@@ -75,6 +75,59 @@
         }
       }
     },
+    "/v1/me/password": {
+      "put": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Change My Password",
+        "description": "Change your own password. Closes your sessions on other devices; this one goes on.",
+        "operationId": "change_my_password_v1_me_password_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Wrong current password, or locked after 5 wrong ones"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/logout": {
       "post": {
         "tags": [
@@ -567,6 +620,30 @@
         ],
         "title": "LoginRequest",
         "description": "Email and password typed by the user. Limits stop absurdly large inputs."
+      },
+      "PasswordChange": {
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Current Password"
+          },
+          "new_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "New Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChange",
+        "description": "A person changes their own password: they must know the current one."
       },
       "PasswordReset": {
         "properties": {

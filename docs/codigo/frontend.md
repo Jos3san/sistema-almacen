@@ -158,6 +158,7 @@ Todas se probaron en el navegador a 360 px con un usuario y datos ficticios (08/
 | Un permiso adicional que el perfil ya incluye deja de ser adicional (`toggleProfile`) | Si no, al quitar el perfil más adelante la persona conservaría ese permiso sin que nadie lo note |
 | No puedes desactivarte a ti mismo desde la pantalla | Te quedarías fuera. La API además impide quedarse sin ningún administrador |
 | Si no llega la respuesta al **crear**, pide revisar la lista antes de reintentar | Un cliente sin documento podría quedar duplicado. Al editar no hace falta: guardar dos veces deja los mismos datos |
+| "Cambiar mi contraseña" (`/mi-contrasena`) está fuera de `modules.ts` | La tienen todos: no depende de un permiso. La contraseña inicial la conoce el dueño, así que cada uno pone la suya |
 | Respuestas `204` (sin contenido) | `unwrap` las acepta como éxito: así responden "desbloquear" y "cambiar contraseña" |
 
 Los formularios revisan los datos antes de enviar (DNI de 8 dígitos, RUC de 11, contraseña de 12 caracteres), pero es una ayuda: **quien decide es la API**.

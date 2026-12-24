@@ -205,6 +205,21 @@ function Access({ user, onDone }: { user: AppUser; onDone: () => void }) {
     }
   }
 
+  if (isMe) {
+    return (
+      <Card>
+        <h2 className="font-semibold text-slate-700">Contraseña</h2>
+        <button
+          type="button"
+          onClick={() => navigate('/mi-contrasena')}
+          className={secondaryButtonClass}
+        >
+          Cambiar mi contraseña
+        </button>
+      </Card>
+    )
+  }
+
   return (
     <Card>
       <h2 className="font-semibold text-slate-700">Contraseña</h2>
@@ -233,9 +248,7 @@ function Access({ user, onDone }: { user: AppUser; onDone: () => void }) {
       ) : (
         <>
           <p className="text-sm text-slate-700">
-            {isMe
-              ? 'Si cambias la tuya, tendrás que volver a entrar en todos tus equipos.'
-              : 'Si la olvidó, ponle una nueva. Se cerrarán sus sesiones abiertas.'}
+            Si la olvidó, ponle una nueva. Se cerrarán sus sesiones abiertas.
           </p>
           <PasswordField value={password} onChange={setPassword} />
           <button
@@ -266,7 +279,8 @@ function HandOver({ email, password }: { email: string; password: string }) {
       <p className="text-sm break-all">{email}</p>
       <p className="font-mono text-lg break-all select-all">{password}</p>
       <p className="text-xs text-slate-600">
-        Entrégasela en persona o por llamada. Después no se podrá volver a ver.
+        Entrégasela en persona o por llamada: después no se podrá volver a ver. Pídele que la cambie
+        por una suya en “Cambiar mi contraseña”.
       </p>
     </div>
   )

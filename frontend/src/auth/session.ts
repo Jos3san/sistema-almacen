@@ -41,6 +41,11 @@ export const MESSAGES = {
   offline: 'No hay conexión con el sistema. Revisa tu internet e intenta de nuevo.',
   serverError: 'El sistema no responde. Intenta de nuevo en unos minutos.',
   expired: 'Tu sesión terminó. Vuelve a entrar.',
+  wrongCurrent:
+    'La contraseña actual no es correcta. Después de 5 intentos fallidos, la cuenta se bloquea 15 minutos.',
+  invalidNew: 'El sistema no acepta esa contraseña nueva. Prueba con otra.',
+  changeUnknown:
+    'No llegó la respuesta. Puede que la contraseña ya haya cambiado: si tu sesión se cierra, entra con la nueva.',
 }
 
 /** Read the user from the token. Only to show it: core and auth check the signature. */
@@ -79,6 +84,34 @@ export async function login(email: string, password: string): Promise<Session> {
   if (response.status === 401) throw new SessionError(MESSAGES.wrongCredentials)
   if (response.status === 422) throw new SessionError(MESSAGES.invalidData)
   throw new SessionError(MESSAGES.serverError)
+}
+
+/**
+ * Change your own password. auth closes your other sessions and answers with a new one,
+ * and a new cookie: that is why it takes turns with the renewals of other tabs.
+ */
+export function changePassword(
+  accessToken: string,
+  current: string,
+  next: string,
+): Promise<Session> {
+  return oneTabAtATime(async () => {
+    let result
+    try {
+      result = await auth.PUT('/v1/me/password', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: { current_password: current, new_password: next },
+      })
+    } catch {
+      throw new SessionError(MESSAGES.changeUnknown)
+    }
+    const { data, response } = result
+    if (data) return toSession(data)
+    if (response.status === 403) throw new SessionError(MESSAGES.wrongCurrent)
+    if (response.status === 422) throw new SessionError(MESSAGES.invalidNew)
+    if (response.status === 401) throw new SessionError(MESSAGES.expired)
+    throw new SessionError(MESSAGES.changeUnknown)
+  })
 }
 
 let refreshing: Promise<Session | null> | null = null
