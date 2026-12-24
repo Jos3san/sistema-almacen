@@ -13,7 +13,8 @@ class RefreshToken(Base):
     """One refresh token. Only its SHA-256 hash is stored, never the token itself.
 
     Each use rotates it: the old one gets revoked_at and points to the new one
-    (replaced_by). Presenting a revoked token again means it was stolen.
+    (replaced_by). Presenting a rotated token again means it was stolen. A token
+    revoked without replaced_by belongs to a session that was closed on purpose.
     """
 
     __tablename__ = "refresh_tokens"

@@ -24,6 +24,8 @@ export function SideMenu() {
           ))}
         </div>
       ))}
+      {/* For everyone, so it is not in modules.ts (which depends on permissions). */}
+      <MenuLink label="Mi contraseña" path="/mi-contrasena" />
     </nav>
   )
 }
@@ -72,6 +74,13 @@ export function ModuleCards() {
           permisos.
         </p>
       )}
+      <button
+        type="button"
+        onClick={() => navigate('/mi-contrasena')}
+        className="w-full py-3 text-sm text-slate-700 underline"
+      >
+        Cambiar mi contraseña
+      </button>
     </nav>
   )
 }

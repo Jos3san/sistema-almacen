@@ -24,6 +24,7 @@ export type Route =
   | { name: 'supplier'; id: number | null }
   | { name: 'users' }
   | { name: 'user'; id: string | null }
+  | { name: 'myPassword' }
   | { name: 'notFound' }
 
 /** Turn an address into a screen. */
@@ -40,6 +41,7 @@ export function matchRoute(path: string): Route {
   if (clean === '/clientes/nuevo') return { name: 'customer', id: null }
   if (clean === '/proveedores') return { name: 'suppliers' }
   if (clean === '/proveedores/nuevo') return { name: 'supplier', id: null }
+  if (clean === '/mi-contrasena') return { name: 'myPassword' }
   if (clean === '/usuarios') return { name: 'users' }
   if (clean === '/usuarios/nuevo') return { name: 'user', id: null }
   const user = /^\/usuarios\/([0-9a-f-]{36})$/.exec(clean) // users have a UUID, not a number

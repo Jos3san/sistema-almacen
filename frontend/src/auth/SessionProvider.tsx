@@ -5,7 +5,15 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 
 import { SessionContext, type SessionState } from './context'
-import { MESSAGES, type Session, login, logout, refresh } from './session'
+import {
+  MESSAGES,
+  type Session,
+  SessionError,
+  changePassword as changeInAuth,
+  login,
+  logout,
+  refresh,
+} from './session'
 
 const RENEW_BEFORE_MS = 60_000
 const RETRY_MS = 30_000
@@ -72,8 +80,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState({ status: 'signedOut' })
   }, [])
 
+  const changePassword = useCallback(
+    async (current: string, next: string) => {
+      const token = session && !expiresSoon(session) ? session.accessToken : await renew()
+      if (!token) throw new SessionError(MESSAGES.expired)
+      setState({ status: 'signedIn', session: await changeInAuth(token, current, next) })
+    },
+    [session, renew],
+  )
+
   return (
-    <SessionContext.Provider value={{ state, signIn, signOut, renewToken: renew }}>
+    <SessionContext.Provider value={{ state, signIn, signOut, changePassword, renewToken: renew }}>
       {children}
     </SessionContext.Provider>
   )

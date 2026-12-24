@@ -22,6 +22,7 @@ describe('matchRoute', () => {
     ['/proveedores', { name: 'suppliers' }],
     ['/proveedores/nuevo', { name: 'supplier', id: null }],
     ['/proveedores/3', { name: 'supplier', id: 3 }],
+    ['/mi-contrasena', { name: 'myPassword' }],
     ['/usuarios', { name: 'users' }],
     ['/usuarios/nuevo', { name: 'user', id: null }],
     [

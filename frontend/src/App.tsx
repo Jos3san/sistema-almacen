@@ -8,6 +8,7 @@ import { DeliveryPage } from './pages/DeliveryPage'
 import { DispatchOrderPage } from './pages/DispatchOrderPage'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
+import { MyPasswordPage } from './pages/MyPasswordPage'
 import { NewOrderPage } from './pages/NewOrderPage'
 import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
@@ -62,6 +63,8 @@ export default function App() {
       return <UsersPage />
     case 'user':
       return <UserPage key={route.id} id={route.id} />
+    case 'myPassword':
+      return <MyPasswordPage />
     case 'notFound':
       return (
         <Screen title="No encontrado" back="/">

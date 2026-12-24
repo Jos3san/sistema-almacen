@@ -23,7 +23,7 @@ Diseño: `docs/09-modelo-fisico.md` (sección "Despachos"). Historias: `docs/07-
 
 ## Pendiente
 - [x] Pantallas de Personas (etapa 2): clientes, proveedores y usuarios, probadas a 360 px y en computadora con datos ficticios
-- [ ] Que cada usuario cambie su propia contraseña (propuesta, por aprobar): hoy la pone el dueño y la conoce
+- [x] Cada usuario cambia su propia contraseña ("Mi contraseña"); cambiarla ya no cierra por error la sesión nueva
 - [ ] Pantallas de Almacén (etapa 2)
 - [ ] Forma de subir los Excel del negocio
 - [ ] Decidir HU-30 (registro de despachos en papel): propuesta, después de producción
