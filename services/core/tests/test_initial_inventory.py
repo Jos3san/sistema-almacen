@@ -7,6 +7,7 @@ stop matching, CI fails.
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from almacen_security import TokenClaims
@@ -209,7 +210,12 @@ def test_a_location_with_stock_is_rejected(client, owner, world):
         "document_number": "F001-1",
         "lines": [{"presentation_id": base, "quantity": 5}],
     }
-    assert client.post("/v1/receipts", json=receipt, headers=owner).status_code == 201
+    assert (
+        client.post(
+            "/v1/receipts", json=receipt, headers={**owner, "Idempotency-Key": str(uuid4())}
+        ).status_code
+        == 201
+    )
 
     response = upload(client, owner, world["store"], count_file(("P-1", 5)))
 

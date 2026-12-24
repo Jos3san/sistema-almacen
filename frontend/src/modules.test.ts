@@ -48,6 +48,20 @@ describe('visibleModules', () => {
     ])
   })
 
+  it('the warehouse receives, moves and corrects stock', () => {
+    expect(
+      menuOf([
+        'stock.read',
+        'stock.receive',
+        'stock.transfer',
+        'adjustment.request',
+        'kardex.read',
+      ]),
+    ).toEqual([
+      ['Almacén', ['Consultar stock', 'Ingresos', 'Transferencias', 'Ajustes', 'Cajones abiertos']],
+    ])
+  })
+
   it('without permissions there is no module', () => {
     expect(menuOf([])).toEqual([])
   })

@@ -38,6 +38,10 @@ export const MODULES: Module[] = [
     name: 'Almacén',
     options: [
       { label: 'Consultar stock', path: '/stock', permissions: ['stock.read'] },
+      { label: 'Ingresos', path: '/ingresos', permissions: ['stock.receive'] },
+      { label: 'Transferencias', path: '/transferencias', permissions: ['stock.transfer'] },
+      { label: 'Ajustes', path: '/ajustes', permissions: ['adjustment.request'] },
+      { label: 'Cajones abiertos', path: '/cajones', permissions: ['kardex.read'] },
       { label: 'Por comprar', path: '/por-comprar', permissions: ['report.view'] },
       { label: 'Productos y precios', path: '/productos', permissions: ['catalog.manage'] },
       { label: 'Categorías y marcas', path: '/categorias', permissions: ['catalog.manage'] },

@@ -26,6 +26,13 @@ export type Route =
   | { name: 'product'; id: number | null }
   | { name: 'categories' }
   | { name: 'locations' }
+  | { name: 'receipts' }
+  | { name: 'newReceipt' }
+  | { name: 'transfers' }
+  | { name: 'newTransfer' }
+  | { name: 'adjustments' }
+  | { name: 'newAdjustment' }
+  | { name: 'boxOpenings' }
   | { name: 'users' }
   | { name: 'user'; id: string | null }
   | { name: 'myPassword' }
@@ -49,6 +56,13 @@ export function matchRoute(path: string): Route {
   if (clean === '/productos/nuevo') return { name: 'product', id: null }
   if (clean === '/categorias') return { name: 'categories' }
   if (clean === '/ubicaciones') return { name: 'locations' }
+  if (clean === '/ingresos') return { name: 'receipts' }
+  if (clean === '/ingresos/nuevo') return { name: 'newReceipt' }
+  if (clean === '/transferencias') return { name: 'transfers' }
+  if (clean === '/transferencias/nuevo') return { name: 'newTransfer' }
+  if (clean === '/ajustes') return { name: 'adjustments' }
+  if (clean === '/ajustes/nuevo') return { name: 'newAdjustment' }
+  if (clean === '/cajones') return { name: 'boxOpenings' }
   if (clean === '/mi-contrasena') return { name: 'myPassword' }
   if (clean === '/usuarios') return { name: 'users' }
   if (clean === '/usuarios/nuevo') return { name: 'user', id: null }

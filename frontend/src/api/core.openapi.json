@@ -1982,11 +1982,25 @@
           "stock"
         ],
         "summary": "Create Receipt",
-        "description": "Register goods received; each line adds quantity x factor to the physical stock (UC-11).",
+        "description": "Register goods received; each line adds quantity x factor to the physical stock (UC-11).\n\nRetrying with the same Idempotency-Key returns the same receipt (200): the\nstock never goes up twice.",
         "operationId": "create_receipt_v1_receipts_post",
         "security": [
           {
             "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "A new UUID per document, created by the app; repeat it on retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "A new UUID per document, created by the app; repeat it on retries"
           }
         ],
         "requestBody": {
@@ -2010,21 +2024,27 @@
               }
             }
           },
+          "200": {
+            "description": "Already created with this Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Idempotency-Key belongs to another user"
+          },
+          "422": {
+            "description": "Not enough stock, or something is inactive"
+          },
           "401": {
             "description": "Missing or invalid token"
           },
           "403": {
             "description": "Missing permission"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
         }
       },
@@ -2101,11 +2121,25 @@
           "stock"
         ],
         "summary": "Create Transfer",
-        "description": "Move available stock between two locations, at once (UC-12).",
+        "description": "Move available stock between two locations, at once and once per key (UC-12).",
         "operationId": "create_transfer_v1_transfers_post",
         "security": [
           {
             "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "A new UUID per document, created by the app; repeat it on retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "A new UUID per document, created by the app; repeat it on retries"
           }
         ],
         "requestBody": {
@@ -2129,21 +2163,27 @@
               }
             }
           },
+          "200": {
+            "description": "Already created with this Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Idempotency-Key belongs to another user"
+          },
+          "422": {
+            "description": "Not enough stock, or something is inactive"
+          },
           "401": {
             "description": "Missing or invalid token"
           },
           "403": {
             "description": "Missing permission"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
         }
       },
@@ -2227,6 +2267,20 @@
             "HTTPBearer": []
           }
         ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "A new UUID per document, created by the app; repeat it on retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "A new UUID per document, created by the app; repeat it on retries"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2248,21 +2302,27 @@
               }
             }
           },
+          "200": {
+            "description": "Already created with this Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Idempotency-Key belongs to another user"
+          },
+          "422": {
+            "description": "Not enough stock, or something is inactive"
+          },
           "401": {
             "description": "Missing or invalid token"
           },
           "403": {
             "description": "Missing permission"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
         }
       },
@@ -2439,6 +2499,157 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdjustmentOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/box-openings": {
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Notify Box Opening",
+        "description": "Tell the owner that a closed box was opened (RF-49). The stock does not change.\n\nAnyone who can check the stock may do it: it is only a notice with their name.",
+        "operationId": "notify_box_opening_v1_box_openings_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "A new UUID per document, created by the app; repeat it on retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "A new UUID per document, created by the app; repeat it on retries"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoxOpeningCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxOpeningOut"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already created with this Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxOpeningOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Idempotency-Key belongs to another user"
+          },
+          "422": {
+            "description": "Not enough stock, or something is inactive"
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "List Box Openings",
+        "description": "Opened boxes, newest first: who, when and where (RF-49).",
+        "operationId": "list_box_openings_v1_box_openings_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "today",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only today, in Lima",
+              "default": false,
+              "title": "Today"
+            },
+            "description": "Only today, in Lima"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_BoxOpeningOut_"
                 }
               }
             }
@@ -4257,12 +4468,27 @@
           "quantity": {
             "type": "integer",
             "title": "Quantity"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "base_unit": {
+            "type": "string",
+            "title": "Base Unit"
           }
         },
         "type": "object",
         "required": [
           "product_id",
-          "quantity"
+          "quantity",
+          "sku",
+          "product_name",
+          "base_unit"
         ],
         "title": "AdjustmentLineOut",
         "description": "An adjustment line."
@@ -4276,6 +4502,10 @@
           "location_id": {
             "type": "integer",
             "title": "Location Id"
+          },
+          "location_name": {
+            "type": "string",
+            "title": "Location Name"
           },
           "reason": {
             "type": "string",
@@ -4340,6 +4570,7 @@
         "required": [
           "id",
           "location_id",
+          "location_name",
           "reason",
           "status",
           "requested_by_name",
@@ -4379,6 +4610,94 @@
           "file"
         ],
         "title": "Body_load_initial_inventory_v1_locations__location_id__initial_inventory_post"
+      },
+      "BoxOpeningCreate": {
+        "properties": {
+          "presentation_id": {
+            "type": "integer",
+            "title": "Presentation Id"
+          },
+          "location_id": {
+            "type": "integer",
+            "title": "Location Id"
+          },
+          "quantity": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "description": "How many boxes, not units",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "presentation_id",
+          "location_id"
+        ],
+        "title": "BoxOpeningCreate",
+        "description": "Closed boxes someone opened. It is a notice: the stock does not change."
+      },
+      "BoxOpeningOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "presentation_id": {
+            "type": "integer",
+            "title": "Presentation Id"
+          },
+          "location_id": {
+            "type": "integer",
+            "title": "Location Id"
+          },
+          "location_name": {
+            "type": "string",
+            "title": "Location Name"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "presentation_name": {
+            "type": "string",
+            "title": "Presentation Name"
+          },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Opened At"
+          },
+          "user_name": {
+            "type": "string",
+            "title": "User Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "presentation_id",
+          "location_id",
+          "location_name",
+          "quantity",
+          "sku",
+          "product_name",
+          "presentation_name",
+          "opened_at",
+          "user_name"
+        ],
+        "title": "BoxOpeningOut",
+        "description": "Who opened a box, when and where."
       },
       "CloseShortagesIn": {
         "properties": {
@@ -5293,11 +5612,6 @@
           "below_minimum": {
             "type": "boolean",
             "title": "Below Minimum"
-          },
-          "equivalence": {
-            "type": "string",
-            "title": "Equivalence",
-            "description": "Available stock in presentations, e.g. \"3 CAJA + 5 UNIDAD\""
           }
         },
         "type": "object",
@@ -5308,8 +5622,7 @@
           "reserved",
           "available",
           "minimum",
-          "below_minimum",
-          "equivalence"
+          "below_minimum"
         ],
         "title": "LocationStockOut",
         "description": "Stock of a product in one location."
@@ -6086,6 +6399,27 @@
         ],
         "title": "Page[AdjustmentOut]"
       },
+      "Page_BoxOpeningOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BoxOpeningOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "Page[BoxOpeningOut]"
+      },
       "Page_DispatchOut_": {
         "properties": {
           "items": {
@@ -6739,6 +7073,13 @@
             "type": "string",
             "title": "Base Unit"
           },
+          "presentations": {
+            "items": {
+              "$ref": "#/components/schemas/StockPresentationOut"
+            },
+            "type": "array",
+            "title": "Presentations"
+          },
           "locations": {
             "items": {
               "$ref": "#/components/schemas/LocationStockOut"
@@ -6753,10 +7094,11 @@
           "sku",
           "name",
           "base_unit",
+          "presentations",
           "locations"
         ],
         "title": "ProductStockOut",
-        "description": "A product with its stock in each active location."
+        "description": "A product with its stock in each active location, in base units."
       },
       "ProductUpdate": {
         "properties": {
@@ -7086,6 +7428,22 @@
           "base_quantity": {
             "type": "integer",
             "title": "Base Quantity"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "presentation_name": {
+            "type": "string",
+            "title": "Presentation Name"
+          },
+          "base_unit": {
+            "type": "string",
+            "title": "Base Unit"
           }
         },
         "type": "object",
@@ -7094,7 +7452,11 @@
           "presentation_id",
           "quantity",
           "factor",
-          "base_quantity"
+          "base_quantity",
+          "sku",
+          "product_name",
+          "presentation_name",
+          "base_unit"
         ],
         "title": "ReceiptLineOut",
         "description": "A received line, with the factor frozen when it arrived."
@@ -7109,9 +7471,17 @@
             "type": "integer",
             "title": "Location Id"
           },
+          "location_name": {
+            "type": "string",
+            "title": "Location Name"
+          },
           "supplier_id": {
             "type": "integer",
             "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "type": "string",
+            "title": "Supplier Name"
           },
           "document_number": {
             "type": "string",
@@ -7149,7 +7519,9 @@
         "required": [
           "id",
           "location_id",
+          "location_name",
           "supplier_id",
+          "supplier_name",
           "document_number",
           "received_at",
           "user_name",
@@ -7250,6 +7622,30 @@
         ],
         "title": "ShortageOut",
         "description": "A product that orders are waiting for in one location (UC-30, RF-41)."
+      },
+      "StockPresentationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "factor": {
+            "type": "integer",
+            "title": "Factor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "factor"
+        ],
+        "title": "StockPresentationOut",
+        "description": "A way to count the product (CAJA of 12). The app shows the stock with them."
       },
       "SupplierCreate": {
         "properties": {
@@ -7480,12 +7876,27 @@
           "base_quantity": {
             "type": "integer",
             "title": "Base Quantity"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "base_unit": {
+            "type": "string",
+            "title": "Base Unit"
           }
         },
         "type": "object",
         "required": [
           "product_id",
-          "base_quantity"
+          "base_quantity",
+          "sku",
+          "product_name",
+          "base_unit"
         ],
         "title": "TransferLineOut",
         "description": "A transferred product."
@@ -7500,9 +7911,17 @@
             "type": "integer",
             "title": "From Location Id"
           },
+          "from_location_name": {
+            "type": "string",
+            "title": "From Location Name"
+          },
           "to_location_id": {
             "type": "integer",
             "title": "To Location Id"
+          },
+          "to_location_name": {
+            "type": "string",
+            "title": "To Location Name"
           },
           "transferred_at": {
             "type": "string",
@@ -7536,7 +7955,9 @@
         "required": [
           "id",
           "from_location_id",
+          "from_location_name",
           "to_location_id",
+          "to_location_name",
           "transferred_at",
           "user_name",
           "notes",

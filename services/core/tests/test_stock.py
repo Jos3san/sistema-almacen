@@ -2,6 +2,7 @@
 even under concurrency (docs/09, docs/03 rules 1, 2, 11, 13)."""
 
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import pytest
 from almacen_security import TokenClaims
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from core.errors import BusinessRuleError
 from core.stock import service
-from core.stock.schemas import ProductQuantityIn, TransferCreate
+from core.stock.schemas import ProductQuantityIn, ReceiptCreate, TransferCreate
 
 SETUP = ["catalog.manage", "price.edit", "location.manage", "supplier.manage", "stock.read"]
 WAREHOUSE = [
@@ -73,7 +74,7 @@ def receive(client, headers, world, location, lines):
             "document_number": "F001-123",
             "lines": [{"presentation_id": world[key], "quantity": q} for key, q in lines],
         },
-        headers=headers,
+        headers={**headers, "Idempotency-Key": str(uuid4())},
     )
 
 
@@ -128,7 +129,7 @@ def test_a_product_or_location_with_stock_cannot_be_deactivated(client, owner, w
             "to_location_id": world["warehouse"],
             "lines": [{"product_id": world["product"], "quantity": 5}],
         },
-        headers=owner,
+        headers={**owner, "Idempotency-Key": str(uuid4())},
     )
     assert transfer.status_code == 201, transfer.text
     assert client.patch(store, json=off, headers=owner).status_code == 200
@@ -145,7 +146,12 @@ def test_receipt_adds_quantity_times_factor(client, owner, world):
     assert response.status_code == 201
     row = stock_at(client, owner, world, "store")
     assert (row["physical"], row["reserved"], row["available"]) == (41, 0, 41)
-    assert row["equivalence"] == "3 CAJA + 5 UNIDAD"
+    # What the app needs to show it as "3 cajas + 5 unidades".
+    item = client.get("/v1/stock", params={"q": "P-1"}, headers=owner).json()["items"][0]
+    assert [(p["name"], p["factor"]) for p in item["presentations"]] == [
+        ("CAJA", 12),
+        ("UNIDAD", 1),
+    ]
     movement = kardex(client, owner, world, "store")[0]
     assert (movement["type"], movement["quantity"], movement["balance_after"]) == (
         "RECEIPT",
@@ -168,7 +174,7 @@ def test_transfer_moves_available_stock_between_locations(client, owner, world):
             "to_location_id": world["store"],
             "lines": [{"product_id": world["product"], "quantity": 4}],
         },
-        headers=owner,
+        headers={**owner, "Idempotency-Key": str(uuid4())},
     )
 
     assert response.status_code == 201
@@ -192,7 +198,7 @@ def test_transfer_cannot_move_more_than_available(client, owner, world):
             "to_location_id": world["store"],
             "lines": [{"product_id": world["product"], "quantity": 11}],
         },
-        headers=owner,
+        headers={**owner, "Idempotency-Key": str(uuid4())},
     )
 
     assert response.status_code == 422
@@ -212,7 +218,7 @@ def request_adjustment(client, headers, world, quantity, reason="LOSS"):
             "reason": reason,
             "lines": [{"product_id": world["product"], "quantity": quantity}],
         },
-        headers=headers,
+        headers={**headers, "Idempotency-Key": str(uuid4())},
     )
 
 
@@ -254,6 +260,154 @@ def test_adjustment_cannot_leave_negative_stock(client, owner, world):
     pending = client.get("/v1/adjustments", params={"status": "PENDING"}, headers=owner).json()
     assert [a["id"] for a in pending["items"]] == [adjustment["id"]]
     assert stock_at(client, owner, world, "store")["physical"] == 10
+
+
+# ---------- a retry never moves stock twice ----------
+
+
+def documents(world):
+    """The path and a valid body of each document that can move stock."""
+    line = {"product_id": world["product"], "quantity": 4}
+    return {
+        "/v1/receipts": {
+            "location_id": world["store"],
+            "supplier_id": world["supplier"],
+            "document_number": "F001-7",
+            "lines": [{"presentation_id": world["box"], "quantity": 1}],
+        },
+        "/v1/transfers": {
+            "from_location_id": world["warehouse"],
+            "to_location_id": world["store"],
+            "lines": [line],
+        },
+        "/v1/adjustments": {"location_id": world["store"], "reason": "COUNT", "lines": [line]},
+    }
+
+
+@pytest.mark.parametrize("path", ["/v1/receipts", "/v1/transfers", "/v1/adjustments"])
+def test_the_same_key_returns_the_same_document(client, owner, as_user, world, path):
+    """Without a key: 422. A retry answers 200 with the same document and no new movement;
+    the key of someone else is refused (409)."""
+    receive(client, owner, world, "warehouse", [("unit", 4)])
+    body = documents(world)[path]
+    keyed = {**owner, "Idempotency-Key": str(uuid4())}
+    assert client.post(path, json=body, headers=owner).status_code == 422
+
+    first = client.post(path, json=body, headers=keyed)
+    movements = len(kardex(client, owner, world))
+    # The transfer left nothing to move: only the key makes the retry succeed.
+    again = client.post(path, json=body, headers=keyed)
+
+    assert (first.status_code, again.status_code) == (201, 200)
+    assert again.json() == first.json()
+    assert len(kardex(client, owner, world)) == movements
+    other = {**as_user(OWNER, "user-2"), "Idempotency-Key": keyed["Idempotency-Key"]}
+    assert client.post(path, json=body, headers=other).status_code == 409
+
+
+def test_the_same_receipt_sent_at_once_enters_only_once(client, owner, world, app_engine):
+    """A double tap: 5 identical requests at the same time add the goods a single time."""
+    user = TokenClaims(user_id="user-1", name="Usuario Ejemplo", permissions=frozenset(OWNER))
+    receipt = ReceiptCreate(**documents(world)["/v1/receipts"])
+    key = uuid4()
+
+    def send(_: int) -> tuple[int, bool]:
+        with Session(app_engine, expire_on_commit=False) as session:
+            saved, created = service.create_receipt(session, user, receipt, key)
+            return saved.id, created
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = list(pool.map(send, range(5)))
+
+    assert len({receipt_id for receipt_id, _ in results}) == 1
+    assert [created for _, created in results].count(True) == 1
+    assert stock_at(client, owner, world, "store")["physical"] == 12
+
+
+def test_lists_show_names_even_of_what_is_inactive_now(client, owner, world):
+    """People read names, not ids; a supplier deactivated later keeps its name in history."""
+    receive(client, owner, world, "warehouse", [("box", 1)])
+    for path, body in documents(world).items():
+        client.post(path, json=body, headers={**owner, "Idempotency-Key": str(uuid4())})
+    client.patch(f"/v1/suppliers/{world['supplier']}", json={"active": False}, headers=owner)
+
+    receipt, transfer, adjustment = (
+        client.get(path, headers=owner).json()["items"][0] for path in documents(world)
+    )
+
+    assert (receipt["supplier_name"], receipt["location_name"]) == ("Proveedor", "Tienda")
+    line = receipt["lines"][0]
+    assert (line["product_name"], line["presentation_name"]) == ("Lapicero", "CAJA")
+    assert (transfer["from_location_name"], transfer["to_location_name"]) == ("Almacén", "Tienda")
+    assert transfer["lines"][0]["sku"] == "P-1"
+    assert (adjustment["location_name"], adjustment["lines"][0]["base_unit"]) == (
+        "Tienda",
+        "UNIDAD",
+    )
+
+
+# ---------- opened boxes ----------
+
+
+def open_box(client, headers, world, key=None, **change):
+    """Tell that a box of the pencil was opened in the store."""
+    body = {"presentation_id": world["box"], "location_id": world["store"], **change}
+    headers = {**headers, "Idempotency-Key": key or str(uuid4())}
+    return client.post("/v1/box-openings", json=body, headers=headers)
+
+
+def test_opening_a_box_tells_the_owner_and_does_not_move_stock(client, owner, as_user, world):
+    """Whoever checks the stock can tell it; who reads the kardex sees who did it."""
+    receive(client, owner, world, "store", [("box", 2)])
+    before = kardex(client, owner, world), stock_at(client, owner, world, "store")
+    seller = as_user(["stock.read"], "user-2")
+
+    assert open_box(client, seller, world, quantity=2).status_code == 201
+
+    assert (kardex(client, owner, world), stock_at(client, owner, world, "store")) == before
+    page = client.get("/v1/box-openings", params={"today": True}, headers=owner).json()
+    assert page["total"] == 1
+    opening = page["items"][0]
+    assert (opening["product_name"], opening["presentation_name"]) == ("Lapicero", "CAJA")
+    assert (opening["quantity"], opening["location_name"]) == (2, "Tienda")
+    assert client.get("/v1/box-openings", headers=seller).status_code == 403
+    assert client.post("/v1/box-openings").status_code == 401
+    assert open_box(client, as_user(["order.read"]), world).status_code == 403
+
+
+def test_an_opening_is_recorded_once_and_only_for_a_real_box(client, owner, as_user, world):
+    """A retry is the same notice; the base unit, 0 boxes or an unknown place are refused."""
+    key = str(uuid4())
+    first, again = open_box(client, owner, world, key), open_box(client, owner, world, key)
+
+    assert (first.status_code, again.status_code) == (201, 200)
+    assert first.json() == again.json()
+    assert open_box(client, as_user(OWNER, "user-2"), world, key).status_code == 409
+    for wrong in ({"presentation_id": world["unit"]}, {"quantity": 0}, {"location_id": 999}):
+        assert open_box(client, owner, world, **wrong).status_code == 422
+    assert client.get("/v1/box-openings", headers=owner).json()["total"] == 1
+
+
+def test_openings_of_today_use_the_lima_day(client, owner, world, app_engine):
+    """An old notice stays in the history but not in the figure of today; nobody edits it."""
+    open_box(client, owner, world)
+    with app_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO box_openings (presentation_id, location_id, quantity, "
+                "idempotency_key, opened_at, user_id, user_name) VALUES "
+                "(:box, :store, 1, gen_random_uuid(), now() - interval '2 days', 'u', 'U')"
+            ),
+            {"box": world["box"], "store": world["store"]},
+        )
+    totals = [
+        client.get("/v1/box-openings", params={"today": day}, headers=owner).json()["total"]
+        for day in (True, False)
+    ]
+
+    assert totals == [1, 2]
+    with app_engine.begin() as connection, pytest.raises(ProgrammingError, match="denied"):
+        connection.execute(text("DELETE FROM box_openings"))
 
 
 # ---------- reading stock ----------
@@ -327,7 +481,7 @@ def test_concurrent_transfers_never_oversell(client, owner, world, app_engine):
     def move_one(_: int) -> bool:
         with Session(app_engine, expire_on_commit=False) as session:
             try:
-                service.create_transfer(session, user, transfer)
+                service.create_transfer(session, user, transfer, uuid4())
                 return True
             except BusinessRuleError:
                 return False

@@ -6,22 +6,27 @@ The stock is never edited directly (rule 1).
 """
 
 from collections import defaultdict
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
 
 from almacen_security import TokenClaims
+from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.audit import service as audit
 from core.catalog import public as catalog
 from core.db import retry_once_on_deadlock
-from core.errors import BusinessRuleError, ConflictError, NotFoundError
+from core.errors import BusinessRuleError, ConflictError, DomainError, NotFoundError
 from core.stock import repository as repo
 from core.stock.hooks import reservation_hooks
 from core.stock.models import (
     Adjustment,
     AdjustmentLine,
+    BoxOpening,
     Receipt,
     ReceiptLine,
     StockMovement,
@@ -30,11 +35,20 @@ from core.stock.models import (
 )
 from core.stock.schemas import (
     AdjustmentCreate,
+    AdjustmentLineOut,
+    AdjustmentOut,
+    BoxOpeningCreate,
+    BoxOpeningOut,
     LocationStockOut,
     LowStockOut,
     ProductStockOut,
     ReceiptCreate,
+    ReceiptLineOut,
+    ReceiptOut,
+    StockPresentationOut,
     TransferCreate,
+    TransferLineOut,
+    TransferOut,
 )
 
 
@@ -124,11 +138,42 @@ def _require_product(session: Session, product_id: int) -> None:
         raise BusinessRuleError(f"Product {product_id} does not exist or is inactive")
 
 
+def _once[M: (Receipt, Transfer, Adjustment, BoxOpening)](
+    session: Session, user: TokenClaims, model: type[M], key: UUID, create: Callable[[], M]
+) -> tuple[M, bool]:
+    """Create a document only once per Idempotency-Key; False = it already existed.
+
+    Someone with a bad signal sends the same receipt again: without this, the
+    stock would go up twice.
+    """
+    existing = repo.by_key(session, model, key)
+    if existing is None:
+        session.rollback()  # end the read, so create() opens its own transaction
+        try:
+            return create(), True
+        except (DomainError, IntegrityError):
+            # The same request may have won the race: then the answer is its document.
+            existing = repo.by_key(session, model, key)
+            if existing is None:
+                raise
+    owner = existing.requested_by_id if isinstance(existing, Adjustment) else existing.user_id
+    if owner != user.user_id:
+        raise ConflictError("This Idempotency-Key was already used by another user")
+    return existing, False
+
+
 # ---------- receipts (UC-11) ----------
 
 
+def create_receipt(
+    session: Session, user: TokenClaims, data: ReceiptCreate, key: UUID
+) -> tuple[Receipt, bool]:
+    """Register goods received, once per key (False = already registered)."""
+    return _once(session, user, Receipt, key, lambda: _receive(session, user, data, key))
+
+
 @retry_once_on_deadlock
-def create_receipt(session: Session, user: TokenClaims, data: ReceiptCreate) -> Receipt:
+def _receive(session: Session, user: TokenClaims, data: ReceiptCreate, key: UUID) -> Receipt:
     """Register goods received: + quantity × factor per line, in one transaction."""
     with session.begin():
         _require_location(session, data.location_id)
@@ -138,6 +183,7 @@ def create_receipt(session: Session, user: TokenClaims, data: ReceiptCreate) -> 
             location_id=data.location_id,
             supplier_id=data.supplier_id,
             document_number=data.document_number,
+            idempotency_key=key,
             notes=data.notes,
             user_id=user.user_id,
             user_name=user.name,
@@ -183,8 +229,15 @@ def create_receipt(session: Session, user: TokenClaims, data: ReceiptCreate) -> 
 # ---------- transfers (UC-12) ----------
 
 
+def create_transfer(
+    session: Session, user: TokenClaims, data: TransferCreate, key: UUID
+) -> tuple[Transfer, bool]:
+    """Move stock between two locations, once per key (False = already moved)."""
+    return _once(session, user, Transfer, key, lambda: _move(session, user, data, key))
+
+
 @retry_once_on_deadlock
-def create_transfer(session: Session, user: TokenClaims, data: TransferCreate) -> Transfer:
+def _move(session: Session, user: TokenClaims, data: TransferCreate, key: UUID) -> Transfer:
     """Move AVAILABLE stock between two locations at once (MVP: no "in transit")."""
     with session.begin():
         _require_location(session, data.from_location_id)
@@ -192,6 +245,7 @@ def create_transfer(session: Session, user: TokenClaims, data: TransferCreate) -
         transfer = Transfer(
             from_location_id=data.from_location_id,
             to_location_id=data.to_location_id,
+            idempotency_key=key,
             notes=data.notes,
             user_id=user.user_id,
             user_name=user.name,
@@ -231,13 +285,21 @@ def create_transfer(session: Session, user: TokenClaims, data: TransferCreate) -
 # ---------- adjustments (UC-13, UC-14) ----------
 
 
-def request_adjustment(session: Session, user: TokenClaims, data: AdjustmentCreate) -> Adjustment:
+def request_adjustment(
+    session: Session, user: TokenClaims, data: AdjustmentCreate, key: UUID
+) -> tuple[Adjustment, bool]:
+    """Propose an adjustment, once per key (False = already proposed)."""
+    return _once(session, user, Adjustment, key, lambda: _propose(session, user, data, key))
+
+
+def _propose(session: Session, user: TokenClaims, data: AdjustmentCreate, key: UUID) -> Adjustment:
     """Propose an adjustment with a reason. It does NOT move stock until approved (rule 13)."""
     with session.begin():
         _require_location(session, data.location_id)
         adjustment = Adjustment(
             location_id=data.location_id,
             reason=data.reason,
+            idempotency_key=key,
             notes=data.notes,
             requested_by_id=user.user_id,
             requested_by_name=user.name,
@@ -305,20 +367,139 @@ def decide_adjustment(
     return adjustment
 
 
+# ---------- documents with the names a person reads ----------
+
+
+def _columns(record: object) -> dict[str, Any]:
+    """The columns of a row, to fill its response model."""
+    return {column.key: getattr(record, column.key) for column in inspect(record).mapper.columns}
+
+
+def _products_of(session: Session, documents: Iterable[Any]) -> dict[int, dict[str, str]]:
+    """SKU, name and base unit of every product in these documents, in one query."""
+    ids = (line.product_id for document in documents for line in document.lines)
+    return {
+        product_id: {"sku": sku, "product_name": name, "base_unit": unit}
+        for product_id, (sku, name, unit) in catalog.describe_products(session, ids).items()
+    }
+
+
+def receipt_views(session: Session, receipts: list[Receipt]) -> list[ReceiptOut]:
+    """Receipts with the names of their location, supplier, products and presentations."""
+    products = _products_of(session, receipts)
+    locations = catalog.location_names(session, (r.location_id for r in receipts))
+    suppliers = catalog.supplier_names(session, (r.supplier_id for r in receipts))
+    presentations = catalog.describe_presentations(
+        session, (line.presentation_id for r in receipts for line in r.lines)
+    )
+    return [
+        ReceiptOut(
+            **_columns(receipt),
+            location_name=locations[receipt.location_id],
+            supplier_name=suppliers[receipt.supplier_id],
+            lines=[
+                ReceiptLineOut(
+                    **_columns(line),
+                    **products[line.product_id],
+                    presentation_name=presentations[line.presentation_id][2],
+                )
+                for line in receipt.lines
+            ],
+        )
+        for receipt in receipts
+    ]
+
+
+def transfer_views(session: Session, transfers: list[Transfer]) -> list[TransferOut]:
+    """Transfers with the names of their locations and products."""
+    products = _products_of(session, transfers)
+    locations = catalog.location_names(
+        session, (i for t in transfers for i in (t.from_location_id, t.to_location_id))
+    )
+    return [
+        TransferOut(
+            **_columns(transfer),
+            from_location_name=locations[transfer.from_location_id],
+            to_location_name=locations[transfer.to_location_id],
+            lines=[
+                TransferLineOut(**_columns(line), **products[line.product_id])
+                for line in transfer.lines
+            ],
+        )
+        for transfer in transfers
+    ]
+
+
+def adjustment_views(session: Session, adjustments: list[Adjustment]) -> list[AdjustmentOut]:
+    """Adjustments with the names of their location and products."""
+    products = _products_of(session, adjustments)
+    locations = catalog.location_names(session, (a.location_id for a in adjustments))
+    return [
+        AdjustmentOut(
+            **_columns(adjustment),
+            location_name=locations[adjustment.location_id],
+            lines=[
+                AdjustmentLineOut(**_columns(line), **products[line.product_id])
+                for line in adjustment.lines
+            ],
+        )
+        for adjustment in adjustments
+    ]
+
+
+# ---------- opened boxes (RF-49) ----------
+
+
+def notify_opening(
+    session: Session, user: TokenClaims, data: BoxOpeningCreate, key: UUID
+) -> tuple[BoxOpening, bool]:
+    """Record that someone opened closed boxes, once per key (False = already recorded).
+
+    The stock does not move: 1 box of 12 dozens and 12 loose dozens are the same units.
+    It does not compare with the stock either: if the balance is wrong, the owner needs
+    the notice even more.
+    """
+
+    def create() -> BoxOpening:
+        with session.begin():
+            _require_location(session, data.location_id)
+            box = catalog.get_presentation(session, data.presentation_id)
+            if box is None or not box.active or not box.product_active:
+                raise BusinessRuleError("The presentation does not exist or is inactive")
+            if box.factor == 1:
+                raise BusinessRuleError("The base unit is not a box: there is nothing to open")
+            opening = BoxOpening(
+                **data.model_dump(),
+                idempotency_key=key,
+                user_id=user.user_id,
+                user_name=user.name,
+            )
+            session.add(opening)
+        return opening
+
+    return _once(session, user, BoxOpening, key, create)
+
+
+def opening_views(session: Session, openings: list[BoxOpening]) -> list[BoxOpeningOut]:
+    """Openings with the names of their product, box and location."""
+    boxes = catalog.describe_presentations(session, (o.presentation_id for o in openings))
+    locations = catalog.location_names(session, (o.location_id for o in openings))
+    views = []
+    for opening in openings:
+        sku, product, box = boxes[opening.presentation_id]
+        views.append(
+            BoxOpeningOut(
+                **_columns(opening),
+                location_name=locations[opening.location_id],
+                sku=sku,
+                product_name=product,
+                presentation_name=box,
+            )
+        )
+    return views
+
+
 # ---------- reading stock (UC-10) ----------
-
-
-def equivalence(available: int, presentations: tuple[tuple[str, int], ...]) -> str:
-    """Express a quantity in presentations, largest first (41 with CAJA=12: 3 CAJA + 5 UNIDAD)."""
-    if available <= 0 or not presentations:
-        return "0"
-    parts = []
-    rest = available
-    for name, factor in presentations:
-        count, rest = divmod(rest, factor)
-        if count:
-            parts.append(f"{count} {name}")
-    return " + ".join(parts) if parts else "0"
 
 
 def stock_view(
@@ -351,7 +532,6 @@ def stock_view(
                     available=physical - reserved,
                     minimum=minimum,
                     below_minimum=bool(minimum) and physical - reserved < minimum,
-                    equivalence=equivalence(physical - reserved, product.presentations),
                 )
             )
         items.append(
@@ -360,6 +540,10 @@ def stock_view(
                 sku=product.sku,
                 name=product.name,
                 base_unit=product.base_unit,
+                presentations=[
+                    StockPresentationOut(id=id_, name=name, factor=factor)
+                    for id_, name, factor in product.presentations
+                ],
                 locations=rows,
             )
         )

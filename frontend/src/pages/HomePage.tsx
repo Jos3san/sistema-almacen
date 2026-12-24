@@ -50,12 +50,29 @@ function Summary() {
   const deliveries = useLoad(prepares || delivers ? 'deliveries' : null, () =>
     unwrap(core.GET('/v1/dispatches', { params: { query: { pending: true, limit: 1 } } })),
   )
+  // Reading the list needs adjustment.request; only who approves has something to do.
+  const approves = can('adjustment.approve') && can('adjustment.request')
+  const adjustments = useLoad(approves ? 'adjustments' : null, () =>
+    unwrap(core.GET('/v1/adjustments', { params: { query: { status: 'PENDING', limit: 1 } } })),
+  )
+  // The owner asked to be told when someone opens a closed box (RF-49).
+  const watches = everything && can('kardex.read')
+  const openings = useLoad(watches ? 'openings' : null, () =>
+    unwrap(core.GET('/v1/box-openings', { params: { query: { today: true, limit: 1 } } })),
+  )
   const low = useLoad(everything ? 'low' : null, () => unwrap(core.GET('/v1/low-stock')))
   const shortages = useLoad(everything ? 'shortages' : null, () =>
     unwrap(core.GET('/v1/shortages')),
   )
   const error =
-    orders.error ?? ready.error ?? deliveries.error ?? low.error ?? shortages.error ?? null
+    adjustments.error ??
+    openings.error ??
+    orders.error ??
+    ready.error ??
+    deliveries.error ??
+    low.error ??
+    shortages.error ??
+    null
 
   return (
     <section aria-label="Resumen" className="space-y-2">
@@ -83,6 +100,17 @@ function Summary() {
             value={deliveries.data?.total}
             path="/entregas"
           />
+        )}
+        {approves && (
+          <Figure
+            label="Ajustes por aprobar"
+            value={adjustments.data?.total}
+            path="/ajustes"
+            warn
+          />
+        )}
+        {watches && (
+          <Figure label="Avisos de cajón hoy" value={openings.data?.total} path="/cajones" warn />
         )}
         {everything && (
           <>

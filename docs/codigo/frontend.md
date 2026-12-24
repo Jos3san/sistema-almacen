@@ -50,6 +50,10 @@ frontend/
     │   ├── CourierSelect.tsx · ReceiptFields.tsx   repartidor y comprobante
     │   ├── Pager.tsx           botones de página de una lista larga
     │   ├── Directory.tsx       lista con buscador, filtro, páginas e inactivos (clientes, proveedores, productos)
+    │   ├── OpenedBox.tsx       avisar que se abrió un cajón, desde Consultar stock
+    │   ├── OneTimeForm.tsx     formulario que mueve stock una sola vez: clave, confirmación y reintento
+    │   ├── StockLines.tsx · StockSelects.tsx   productos y cantidades; elegir ubicación y proveedor
+    │   ├── DocumentList.tsx    historial de ingresos, transferencias y ajustes
     │   ├── Presentations.tsx · PriceTiers.tsx · MinimumStock.tsx   presentaciones, precios y mínimos de un producto
     │   ├── CustomerFields.tsx  los datos de un cliente (en su ficha y dentro de un pedido)
     │   ├── AccessFields.tsx    perfiles y permisos adicionales de un usuario
@@ -63,6 +67,8 @@ frontend/
     │   ├── receipt.ts      boleta o factura: completa, vacía o a medias
     │   ├── people.ts       reglas de los formularios de clientes y proveedores, y enviar solo lo que cambió
     │   ├── products.ts     reglas de los formularios de productos, presentaciones y precios
+    │   ├── units.ts        mostrar y leer cantidades en cajones y docenas
+    │   ├── stock.ts        reglas de ingresos, transferencias y ajustes (unidades, disponible, conteo)
     │   ├── users.ts        reglas del formulario de usuarios (perfiles y permisos)
     │   ├── password.ts     contraseña inicial al azar
     │   ├── useLoad.ts      cargar datos de una pantalla (ver abajo)
@@ -75,6 +81,10 @@ frontend/
         ├── ReadyOrdersPage.tsx · DispatchOrderPage.tsx   por despachar, y despachar un pedido
         ├── DeliveriesPage.tsx · DeliveryPage.tsx         entregas, y una entrega
         ├── ProductsPage.tsx · ProductPage.tsx            productos, y la ficha de uno
+        ├── ReceiptsPage.tsx · NewReceiptPage.tsx         ingresos
+        ├── TransfersPage.tsx · NewTransferPage.tsx       transferencias
+        ├── AdjustmentsPage.tsx · NewAdjustmentPage.tsx   ajustes, y aprobarlos
+        ├── BoxOpeningsPage.tsx                          avisos de cajón abierto
         ├── CategoriesPage.tsx · LocationsPage.tsx        categorías y marcas; tiendas y almacenes
         ├── ToBuyPage.tsx     faltantes de pedidos y stock bajo
         ├── StockPage.tsx     consultar stock (UC-10)
@@ -115,7 +125,7 @@ La CI revisa que los dos archivos estén al día: si alguien cambia la API y no 
 ## Pantallas
 - **Iniciar sesión**: usable a 360 px de ancho (se probó así). Teclado de correo en el celular (`inputMode="email"`), el administrador de contraseñas la reconoce (`autoComplete`), botón **Ver** para revisar la contraseña, el botón se desactiva mientras envía.
 - **Inicio**: un menú con lo que el usuario puede hacer según sus permisos (`order.create` → Nuevo pedido; `order.read` → Pedidos; `stock.read` → Consultar stock) y **Cerrar sesión**.
-- **Consultar stock** (`/stock`): busca por nombre (sin importar tildes), SKU o código, y muestra por ubicación el **disponible** en grande, el físico, lo reservado, la equivalencia (ej. 3 cajas + 5 unidades) y el aviso de stock bajo.
+- **Consultar stock** (`/stock`): busca por nombre (sin importar tildes), SKU o código, y muestra por ubicación lo disponible **en cajones y docenas** en grande ("3 cajones + 2 docenas"), las unidades, lo reservado y el aviso de stock bajo.
 - **Nuevo pedido** (`/pedidos/nuevo`): cliente (buscar o crear), ubicación, entrega, productos y notas. Cada línea muestra el precio de la escala, su importe y **cuánto se reservaría y cuánto quedaría por conseguir** con el stock de esa ubicación. Es solo una vista previa: core recalcula todo al guardar.
 - **Pedidos** (`/pedidos`): de a 30, del más nuevo al más antiguo, con filtros por número y estado.
 - **Detalle** (`/pedidos/12`): líneas con lo reservado, lo despachado, lo cerrado y lo por conseguir; total, pagado y por cobrar; registrar un pago; cerrar lo que falta; anular; y la nota de venta.
@@ -182,6 +192,34 @@ Los formularios revisan los datos antes de enviar (DNI de 8 dígitos, RUC de 11,
 | Si el precio **sube** al comprar más, avisa pero deja guardar | Casi siempre es un error de tipeo, pero lo decide el dueño |
 | SKU, unidad base y las unidades de una caja no se editan | El stock y los pedidos ya se cuentan con ellos. Si están mal: desactivar y crear otro |
 | Sin `cost.view`, el costo ni se muestra ni se envía | La API no lo devuelve; enviarlo daría 403 |
+
+### Almacén, parte 2: ingresos, transferencias y ajustes (24/12)
+| Dirección | Pantalla | Permiso |
+| --- | --- | --- |
+| `/ingresos`, `/ingresos/nuevo` | Mercadería de un proveedor: el stock sube al registrar | `stock.receive` |
+| `/transferencias`, `/transferencias/nuevo` | Mover lo disponible entre ubicaciones | `stock.transfer` |
+| `/ajustes`, `/ajustes/nuevo` | Proponer una corrección; el dueño la aprueba o la rechaza ahí mismo | `adjustment.request` (decidir: `adjustment.approve`) |
+
+| Decisión | Por qué |
+| --- | --- |
+| Un solo marco para los tres formularios (`OneTimeForm`) | Los tres mueven stock y no se pueden editar: piden confirmación, llevan una `Idempotency-Key` y, si no llega la respuesta, solo dejan **reintentar igual** |
+| Ninguna ubicación viene elegida | Registrar en el lugar equivocado es difícil de notar después |
+| En un **conteo** se escribe lo contado, no la diferencia | La pantalla calcula `contado − físico`. Pedir un número con signo invita a equivocarse |
+| El conteo se compara con el **físico**, no con lo disponible | Lo reservado para pedidos sigue en el estante |
+| En una transferencia se suma todo lo del mismo producto (2 docenas + 5 unidades) antes de compararlo con lo disponible | Cada línea por separado podría caber y juntas no |
+| "Ajustes por aprobar" en el inicio | Sin ese aviso, el dueño no sabría que alguien espera su decisión |
+
+### Venta al por mayor: cajones y docenas (24/12)
+Pedido del dueño: se vende por mayor, y nadie en la tienda cuenta en unidades. El stock **se sigue guardando en unidades** (regla de la unidad base); lo que cambia es cómo se muestra y cómo se escribe.
+
+| Decisión | Por qué |
+| --- | --- |
+| "3 cajones + 2 docenas" lo arma la pantalla (`packed` en `units.ts`), no la API | Es presentación, no una regla. La API da las unidades y las presentaciones, y la misma función sirve para consultar, contar y transferir |
+| Medio cajón y cuarto de docena **se venden, pero no se usan para contar** | Nadie dice "1 cajón + 1 medio cajón + 2 docenas". Se reconocen por el nombre (empiezan con medio, media o cuarto) |
+| El conteo tiene una casilla por cajón, docena y unidad | Multiplicar a mano (3 × 144 + 2 × 12) es donde más se falla |
+| "Avisar que abrí un cajón" está en Consultar stock (`stock.read`) | Lo puede hacer cualquiera. El dueño y el almacén ven la lista en `/cajones` (`kardex.read`), y el dueño además los de hoy en su inicio |
+
+Para vender solo por mayor, la UNIDAD se deja **sin precio**: existe para contar, pero no aparece al vender.
 
 ### Colores y logo (23/12)
 Los colores de la tienda están en un solo lugar, `src/index.css`: `brand` (azul: cabecera y botones), `brand-dark` (al presionar) y `accent` (amarillo: franjas y bordes). El amarillo **no se usa para texto**, porque sobre blanco no se lee. Las advertencias siguen en ámbar y los errores en rojo.

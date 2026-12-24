@@ -1,6 +1,8 @@
 /** Chooses the screen from the session and the address: loading, sign in, or the app. */
 import { useSession } from './auth/context'
 import { Screen } from './components/Screen'
+import { AdjustmentsPage } from './pages/AdjustmentsPage'
+import { BoxOpeningsPage } from './pages/BoxOpeningsPage'
 import { CategoriesPage } from './pages/CategoriesPage'
 import { CustomerPage } from './pages/CustomerPage'
 import { CustomersPage } from './pages/CustomersPage'
@@ -11,16 +13,21 @@ import { HomePage } from './pages/HomePage'
 import { LocationsPage } from './pages/LocationsPage'
 import { LoginPage } from './pages/LoginPage'
 import { MyPasswordPage } from './pages/MyPasswordPage'
+import { NewAdjustmentPage } from './pages/NewAdjustmentPage'
 import { NewOrderPage } from './pages/NewOrderPage'
+import { NewReceiptPage } from './pages/NewReceiptPage'
+import { NewTransferPage } from './pages/NewTransferPage'
 import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { ProductPage } from './pages/ProductPage'
 import { ProductsPage } from './pages/ProductsPage'
 import { ReadyOrdersPage } from './pages/ReadyOrdersPage'
+import { ReceiptsPage } from './pages/ReceiptsPage'
 import { StockPage } from './pages/StockPage'
 import { SupplierPage } from './pages/SupplierPage'
 import { SuppliersPage } from './pages/SuppliersPage'
 import { ToBuyPage } from './pages/ToBuyPage'
+import { TransfersPage } from './pages/TransfersPage'
 import { UserPage } from './pages/UserPage'
 import { UsersPage } from './pages/UsersPage'
 import { useRoute } from './router'
@@ -71,6 +78,20 @@ export default function App() {
       return <CategoriesPage />
     case 'locations':
       return <LocationsPage />
+    case 'receipts':
+      return <ReceiptsPage />
+    case 'newReceipt':
+      return <NewReceiptPage />
+    case 'transfers':
+      return <TransfersPage />
+    case 'newTransfer':
+      return <NewTransferPage />
+    case 'boxOpenings':
+      return <BoxOpeningsPage />
+    case 'adjustments':
+      return <AdjustmentsPage />
+    case 'newAdjustment':
+      return <NewAdjustmentPage />
     case 'users':
       return <UsersPage />
     case 'user':

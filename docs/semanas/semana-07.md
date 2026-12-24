@@ -25,7 +25,9 @@ Diseño: `docs/09-modelo-fisico.md` (sección "Despachos"). Historias: `docs/07-
 - [x] Pantallas de Personas (etapa 2): clientes, proveedores y usuarios, probadas a 360 px y en computadora con datos ficticios
 - [x] Cada usuario cambia su propia contraseña ("Mi contraseña"); cambiarla ya no cierra por error la sesión nueva
 - [x] Almacén, parte 1 (etapa 2): productos, presentaciones, precios, stock mínimo, categorías, marcas y ubicaciones. No se puede desactivar algo que tiene stock
-- [ ] Almacén, parte 2: ingresos, transferencias y ajustes
+- [x] Almacén, parte 2 (24/12): ingresos, transferencias y ajustes con aprobación. Un reintento ya no puede mover el stock dos veces
+- [x] Venta al por mayor (24/12, respuestas del dueño): stock y conteo en cajones y docenas, y aviso de cajón abierto
+- [ ] Pantalla del kardex (historial de movimientos de un producto): la API ya existe
 - [ ] Almacén, parte 3: carga desde Excel
 - [ ] Forma de subir los Excel del negocio
 - [ ] Decidir HU-30 (registro de despachos en papel): propuesta, después de producción

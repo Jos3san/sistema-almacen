@@ -1,6 +1,7 @@
 """Tables of the stock module (docs/09). The never-negative rules are CHECKs in the database."""
 
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import BigInteger, ForeignKey, Identity, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -61,6 +62,7 @@ class Receipt(Base):
     location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
     document_number: Mapped[str] = mapped_column(String(40))
+    idempotency_key: Mapped[UUID | None]
     received_at: Mapped[datetime] = mapped_column(server_default=func.now())
     user_id: Mapped[str] = mapped_column(String(64))
     user_name: Mapped[str] = mapped_column(String(120))
@@ -91,6 +93,7 @@ class Transfer(Base):
     id: Mapped[int] = _id()
     from_location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
     to_location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
+    idempotency_key: Mapped[UUID | None]
     transferred_at: Mapped[datetime] = mapped_column(server_default=func.now())
     user_id: Mapped[str] = mapped_column(String(64))
     user_name: Mapped[str] = mapped_column(String(120))
@@ -119,6 +122,7 @@ class Adjustment(Base):
     location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
     reason: Mapped[str] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(10), default="PENDING")
+    idempotency_key: Mapped[UUID | None]
     requested_by_id: Mapped[str] = mapped_column(String(64))
     requested_by_name: Mapped[str] = mapped_column(String(120))
     requested_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -139,3 +143,21 @@ class AdjustmentLine(Base):
     adjustment_id: Mapped[int] = mapped_column(ForeignKey("adjustments.id"))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     quantity: Mapped[int]
+
+
+class BoxOpening(Base):
+    """A notice that someone opened closed boxes. Insert-only, and it never moves stock.
+
+    An open box has the same units as a closed one, so the balance does not change.
+    """
+
+    __tablename__ = "box_openings"
+
+    id: Mapped[int] = _id()
+    presentation_id: Mapped[int] = mapped_column(ForeignKey("presentations.id"))
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
+    quantity: Mapped[int]
+    idempotency_key: Mapped[UUID]
+    opened_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    user_id: Mapped[str] = mapped_column(String(64))
+    user_name: Mapped[str] = mapped_column(String(120))

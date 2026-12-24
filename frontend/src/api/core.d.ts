@@ -483,6 +483,9 @@ export interface paths {
         /**
          * Create Receipt
          * @description Register goods received; each line adds quantity x factor to the physical stock (UC-11).
+         *
+         *     Retrying with the same Idempotency-Key returns the same receipt (200): the
+         *     stock never goes up twice.
          */
         post: operations["create_receipt_v1_receipts_post"];
         delete?: never;
@@ -506,7 +509,7 @@ export interface paths {
         put?: never;
         /**
          * Create Transfer
-         * @description Move available stock between two locations, at once (UC-12).
+         * @description Move available stock between two locations, at once and once per key (UC-12).
          */
         post: operations["create_transfer_v1_transfers_post"];
         delete?: never;
@@ -573,6 +576,32 @@ export interface paths {
          * @description Reject a pending adjustment: the stock does not change (UC-14).
          */
         post: operations["reject_adjustment_v1_adjustments__adjustment_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/box-openings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Box Openings
+         * @description Opened boxes, newest first: who, when and where (RF-49).
+         */
+        get: operations["list_box_openings_v1_box_openings_get"];
+        put?: never;
+        /**
+         * Notify Box Opening
+         * @description Tell the owner that a closed box was opened (RF-49). The stock does not change.
+         *
+         *     Anyone who can check the stock may do it: it is only a notice with their name.
+         */
+        post: operations["notify_box_opening_v1_box_openings_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1100,6 +1129,12 @@ export interface components {
             product_id: number;
             /** Quantity */
             quantity: number;
+            /** Sku */
+            sku: string;
+            /** Product Name */
+            product_name: string;
+            /** Base Unit */
+            base_unit: string;
         };
         /**
          * AdjustmentOut
@@ -1110,6 +1145,8 @@ export interface components {
             id: number;
             /** Location Id */
             location_id: number;
+            /** Location Name */
+            location_name: string;
             /** Reason */
             reason: string;
             /** Status */
@@ -1139,6 +1176,51 @@ export interface components {
         Body_load_initial_inventory_v1_locations__location_id__initial_inventory_post: {
             /** File */
             file: string;
+        };
+        /**
+         * BoxOpeningCreate
+         * @description Closed boxes someone opened. It is a notice: the stock does not change.
+         */
+        BoxOpeningCreate: {
+            /** Presentation Id */
+            presentation_id: number;
+            /** Location Id */
+            location_id: number;
+            /**
+             * Quantity
+             * @description How many boxes, not units
+             * @default 1
+             */
+            quantity: number;
+        };
+        /**
+         * BoxOpeningOut
+         * @description Who opened a box, when and where.
+         */
+        BoxOpeningOut: {
+            /** Id */
+            id: number;
+            /** Presentation Id */
+            presentation_id: number;
+            /** Location Id */
+            location_id: number;
+            /** Location Name */
+            location_name: string;
+            /** Quantity */
+            quantity: number;
+            /** Sku */
+            sku: string;
+            /** Product Name */
+            product_name: string;
+            /** Presentation Name */
+            presentation_name: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** User Name */
+            user_name: string;
         };
         /**
          * CloseShortagesIn
@@ -1470,11 +1552,6 @@ export interface components {
             minimum: number | null;
             /** Below Minimum */
             below_minimum: boolean;
-            /**
-             * Equivalence
-             * @description Available stock in presentations, e.g. "3 CAJA + 5 UNIDAD"
-             */
-            equivalence: string;
         };
         /**
          * LocationUpdate
@@ -1830,6 +1907,13 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[BoxOpeningOut] */
+        Page_BoxOpeningOut_: {
+            /** Items */
+            items: components["schemas"]["BoxOpeningOut"][];
+            /** Total */
+            total: number;
+        };
         /** Page[DispatchOut] */
         Page_DispatchOut_: {
             /** Items */
@@ -2051,7 +2135,7 @@ export interface components {
         };
         /**
          * ProductStockOut
-         * @description A product with its stock in each active location.
+         * @description A product with its stock in each active location, in base units.
          */
         ProductStockOut: {
             /** Product Id */
@@ -2062,6 +2146,8 @@ export interface components {
             name: string;
             /** Base Unit */
             base_unit: string;
+            /** Presentations */
+            presentations: components["schemas"]["StockPresentationOut"][];
             /** Locations */
             locations: components["schemas"]["LocationStockOut"][];
         };
@@ -2194,6 +2280,14 @@ export interface components {
             factor: number;
             /** Base Quantity */
             base_quantity: number;
+            /** Sku */
+            sku: string;
+            /** Product Name */
+            product_name: string;
+            /** Presentation Name */
+            presentation_name: string;
+            /** Base Unit */
+            base_unit: string;
         };
         /**
          * ReceiptOut
@@ -2204,8 +2298,12 @@ export interface components {
             id: number;
             /** Location Id */
             location_id: number;
+            /** Location Name */
+            location_name: string;
             /** Supplier Id */
             supplier_id: number;
+            /** Supplier Name */
+            supplier_name: string;
             /** Document Number */
             document_number: string;
             /**
@@ -2270,6 +2368,18 @@ export interface components {
              * Format: date-time
              */
             oldest_order_at: string;
+        };
+        /**
+         * StockPresentationOut
+         * @description A way to count the product (CAJA of 12). The app shows the stock with them.
+         */
+        StockPresentationOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Factor */
+            factor: number;
         };
         /**
          * SupplierCreate
@@ -2350,6 +2460,12 @@ export interface components {
             product_id: number;
             /** Base Quantity */
             base_quantity: number;
+            /** Sku */
+            sku: string;
+            /** Product Name */
+            product_name: string;
+            /** Base Unit */
+            base_unit: string;
         };
         /**
          * TransferOut
@@ -2360,8 +2476,12 @@ export interface components {
             id: number;
             /** From Location Id */
             from_location_id: number;
+            /** From Location Name */
+            from_location_name: string;
             /** To Location Id */
             to_location_id: number;
+            /** To Location Name */
+            to_location_name: string;
             /**
              * Transferred At
              * Format: date-time
@@ -3873,7 +3993,10 @@ export interface operations {
     create_receipt_v1_receipts_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID per document, created by the app; repeat it on retries */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3883,6 +4006,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Already created with this Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptOut"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -3906,14 +4038,19 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description The Idempotency-Key belongs to another user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not enough stock, or something is inactive */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };
@@ -3966,7 +4103,10 @@ export interface operations {
     create_transfer_v1_transfers_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID per document, created by the app; repeat it on retries */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3976,6 +4116,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Already created with this Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferOut"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -3999,14 +4148,19 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description The Idempotency-Key belongs to another user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not enough stock, or something is inactive */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };
@@ -4060,7 +4214,10 @@ export interface operations {
     request_adjustment_v1_adjustments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description A new UUID per document, created by the app; repeat it on retries */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4070,6 +4227,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Already created with this Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentOut"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -4093,14 +4259,19 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description The Idempotency-Key belongs to another user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not enough stock, or something is inactive */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };
@@ -4191,6 +4362,118 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_box_openings_v1_box_openings_get: {
+        parameters: {
+            query?: {
+                /** @description Only today, in Lima */
+                today?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_BoxOpeningOut_"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notify_box_opening_v1_box_openings_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per document, created by the app; repeat it on retries */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoxOpeningCreate"];
+            };
+        };
+        responses: {
+            /** @description Already created with this Idempotency-Key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoxOpeningOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoxOpeningOut"];
+                };
+            };
+            /** @description Missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The Idempotency-Key belongs to another user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not enough stock, or something is inactive */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

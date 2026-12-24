@@ -3,8 +3,10 @@ import { useState } from 'react'
 
 import { type Schemas, unwrap } from '../api/coreClient'
 import { useCore } from '../api/useCore'
+import { OpenedBox } from '../components/OpenedBox'
 import { Card, ErrorMessage, Screen, inputClass } from '../components/Screen'
 import { useDebounced } from '../lib/useDebounced'
+import { packed, withUnit } from '../lib/units'
 import { useLoad } from '../lib/useLoad'
 
 export function StockPage() {
@@ -45,32 +47,31 @@ function ProductStock({ item }: { item: Schemas['ProductStockOut'] }) {
     <Card>
       <div>
         <p className="font-medium text-slate-900">{item.name}</p>
-        <p className="text-xs text-slate-500">
-          {item.sku} · en {item.base_unit.toLowerCase()}
-        </p>
+        <p className="text-xs text-slate-500">{item.sku}</p>
       </div>
       <ul className="divide-y divide-slate-100">
         {item.locations.map((row) => (
-          <li key={row.location_id} className="flex items-start justify-between gap-3 py-2">
-            <div className="min-w-0">
-              <p className="text-sm text-slate-800">{row.location_name}</p>
-              <p className="text-xs text-slate-500">
-                Físico {row.physical} · reservado {row.reserved}
-                {row.available > 0 && ` · ${row.equivalence}`}
-              </p>
-              {row.below_minimum && (
-                <span className="mt-1 inline-block rounded bg-amber-100 px-2 text-xs text-amber-800">
-                  Bajo el mínimo ({row.minimum})
-                </span>
-              )}
-            </div>
-            <p className="shrink-0 text-right">
-              <span className="block text-xl font-semibold text-slate-900">{row.available}</span>
-              <span className="text-xs text-slate-500">disponible</span>
+          <li key={row.location_id} className="py-2">
+            <p className="text-sm text-slate-700">{row.location_name}</p>
+            <p className="text-lg font-semibold text-slate-900">
+              {row.available > 0
+                ? packed(row.available, item.base_unit, item.presentations)
+                : 'Nada disponible'}
             </p>
+            <p className="text-xs text-slate-600">
+              {withUnit(row.available, item.base_unit)} para vender
+              {row.reserved > 0 &&
+                ` · hay ${row.physical}, ${row.reserved} reservadas para pedidos`}
+            </p>
+            {row.below_minimum && (
+              <span className="mt-1 inline-block rounded bg-amber-100 px-2 text-xs text-amber-800">
+                Bajo el mínimo ({packed(row.minimum ?? 0, item.base_unit, item.presentations)})
+              </span>
+            )}
           </li>
         ))}
       </ul>
+      <OpenedBox item={item} />
     </Card>
   )
 }
