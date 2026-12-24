@@ -15,8 +15,19 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
+# ---- Caddy, compiled here with patched libraries ----
+# The official 2.11.9 binary was built with an older Go and older libraries that have
+# known vulnerabilities (Trivy, T-20). The builder image brings a newer Go; --replace
+# takes the fixed versions. XCADDY_SETCAP=0: we listen on 8080, no privileges needed.
+# Remove this stage when an official Caddy release passes the scan by itself.
+FROM caddy:2.11.9-builder-alpine AS caddy
+RUN XCADDY_SETCAP=0 xcaddy build v2.11.9 \
+    --replace golang.org/x/net=golang.org/x/net@v0.64.0 \
+    --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2
+
 # ---- Stage 2: runtime — only Caddy and the static files; Node does not travel ----
 FROM caddy:2.11.9-alpine
 # Security fixes of the Alpine packages the base image does not have yet (Trivy, T-20).
 RUN apk upgrade --no-cache
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY --from=build /app/dist /srv

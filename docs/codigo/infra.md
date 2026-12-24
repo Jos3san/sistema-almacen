@@ -126,7 +126,11 @@ Los jobs de auth y de core también revisan que `frontend/src/api/auth.openapi.j
 
 **Hay que agregarlos al ruleset** `proteger-main` (GitHub → Settings → Rules) para que sean obligatorios: un job nuevo corre, pero no bloquea la fusión hasta que se registra allí.
 
-**Vulnerabilidades aceptadas** (`infra/trivy/gateway.trivyignore`): una línea por CVE, con el motivo y una fecha `exp:`. Al vencer, Trivy la vuelve a reportar y la CI falla: obliga a revisarla en vez de olvidarla. Hoy hay una (07/12): un fallo de `golang.org/x/net/html` dentro de Caddy, sin versión corregida todavía; nuestro Caddy no procesa HTML. Los paquetes de Alpine sí se parchean con `apk upgrade` en el Dockerfile, como `apt-get upgrade` en los de Python.
+**Vulnerabilidades aceptadas** (`infra/trivy/gateway.trivyignore`): una línea por CVE, con el motivo y una fecha `exp:`. Al vencer, Trivy la vuelve a reportar y la CI falla: obliga a revisarla en vez de olvidarla. Hoy no hay ninguna.
+
+**Caddy compilado por nosotros** (23/12): el binario oficial 2.11.9 se hizo con un Go y unas librerías que ya tienen vulnerabilidades conocidas, algunas en el manejo de proxy y cabeceras, justo lo que hace nuestro gateway. Por eso no se ignoraron: `frontend/Dockerfile` tiene una etapa que usa la imagen oficial `caddy:2.11.9-builder-alpine` (con un Go más nuevo) y `xcaddy --replace` para tomar las librerías corregidas. Cuesta unos 2 minutos más de CI. **Quitar esa etapa** cuando salga un Caddy oficial que pase el escaneo solo.
+
+Los paquetes de Alpine sí se parchean con `apk upgrade` en el Dockerfile, como `apt-get upgrade` en los de Python.
 
 ### Seguridad automatizada (T-20, docs/06 D1.10)
 | Control | Dónde | Qué hace |
