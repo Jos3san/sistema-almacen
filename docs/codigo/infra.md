@@ -128,6 +128,14 @@ Los jobs de auth y de core también revisan que `frontend/src/api/auth.openapi.j
 
 **Vulnerabilidades aceptadas** (`infra/trivy/gateway.trivyignore`): una línea por CVE, con el motivo y una fecha `exp:`. Al vencer, Trivy la vuelve a reportar y la CI falla: obliga a revisarla en vez de olvidarla. Hoy no hay ninguna.
 
+**La misma idea en pip-audit** (paso `Audit dependencies` de `core`, en `ci.yml`): pip-audit no tiene fechas de vencimiento, así que el paso compara la fecha del día y solo agrega `--ignore-vuln` hasta la fecha límite. Hoy hay una:
+
+| Vulnerabilidad | Por qué se acepta | Hasta |
+|---|---|---|
+| CVE-2026-137940 (Pillow 13.0.0, media) | Una imagen TIFF maliciosa puede cerrar un programa que divide con `ImageMath`. Ni core ni fpdf2 usan `ImageMath`, y la única imagen que se abre es el logo propio. Aún no hay versión corregida publicada (se anuncia en la 13.1.0) | 20/01/2027 |
+
+Cuando salga la 13.1.0: `uv lock --upgrade-package pillow` en `services/core` y borrar la excepción.
+
 **Caddy compilado por nosotros** (23/12): el binario oficial 2.11.9 se hizo con un Go y unas librerías que ya tienen vulnerabilidades conocidas, algunas en el manejo de proxy y cabeceras, justo lo que hace nuestro gateway. Por eso no se ignoraron: `frontend/Dockerfile` tiene una etapa que usa la imagen oficial `caddy:2.11.9-builder-alpine` (con un Go más nuevo) y `xcaddy --replace` para tomar las librerías corregidas. Cuesta unos 2 minutos más de CI. **Quitar esa etapa** cuando salga un Caddy oficial que pase el escaneo solo.
 
 Los paquetes de Alpine sí se parchean con `apk upgrade` en el Dockerfile, como `apt-get upgrade` en los de Python.
